@@ -1,0 +1,23 @@
+[package]
+name = "traybelt-core"
+description = "Read-only system measurements behind Traybelt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+dirs = "6"
+nvml-wrapper = "0.13"
+rayon = "1"
+regex-lite = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = "0.40"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

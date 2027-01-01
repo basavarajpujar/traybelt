@@ -1,0 +1,49 @@
+// Fictional data for working on the interface in a browser, and for the website's screenshots.
+// Round numbers and example names only: never paste in readings from a real computer.
+// Not part of release builds.
+import type { DiskReport, MemoryReport } from "./backend";
+
+const G = 2 ** 30;
+const app = (name: string, ram: number, vram = 0, swap = 0, processes = 1, estimated = false) =>
+  ({ name, ram: ram * G, vram: vram * G, swap: swap * G, processes, estimated });
+
+const memory: MemoryReport = {
+  levels: {
+    ram: { total: 32 * G, free: 9 * G },
+    swap: { total: 4 * G, free: 3 * G },
+    gpus: [{ name: "Example GPU", total: 16 * G, free: 6 * G }],
+  },
+  apps: [
+    app("browser", 5, 0.5, 0.25, 12), app("model-server", 4, 8), app("node dev-server (example-shop)", 3),
+    app("code-editor", 2.5, 0.25, 0, 8), app("database", 2, 0, 0.5, 4, true), app("build-tool (example-app)", 1.5, 0, 0.25),
+    app("python3 train.py (example-project-with-a-long-name)", 1.25), app("chat-app", 1, 0.25, 0, 3),
+    app("desktop-shell", 0.75, 0.5), app("container-service", 0.5, 0, 0, 1, true),
+    ...Array.from({ length: 10 }, (_, i) => app(`example-helper-${i + 1}`, 0.125)),
+  ],
+  models: [{ names: ["example-model:7b"], app: "model-server", pid: 12345, ram: 4 * G, vram: 8 * G }],
+};
+
+const item = (group: DiskReport["candidates"][number]["group"], name: string, gb: number, note = "", command: string | null = null, in_use = false) =>
+  ({ group, name, path: name, bytes: gb * G, partial: name.startsWith("apt"), in_use, changed: group === "model" ? 1780000000 : null, note, command });
+
+const disk: DiskReport = {
+  drives: [{ mount: "/", total: 500 * G, free: 40 * G }, { mount: "/media/example-backup", total: 1000 * G, free: 750 * G }],
+  sees_open_files: true,
+  candidates: [
+    item("model", "example-model:7b", 8, "Ollama", "ollama rm example-model:7b", true),
+    item("model", "example-org/image-model", 6, "Hugging Face", "rm -r ~/.cache/huggingface/hub/models--example-org--image-model"),
+    item("cache", "~/.cache/pip", 7, "", "pip cache purge"),
+    item("cache", "~/.cache/example-browser", 2, "Clear it from the browser's settings", null, true),
+    item("cache", "apt package downloads", 1, "", "sudo apt clean"),
+    item("leftover", "System journal", 2, "If trimmed to 500 MB", "sudo journalctl --vacuum-size=500M"),
+    item("leftover", "Trash", 1, "", "gio trash --empty"),
+    item("build", "~/code/example-shop/node_modules", 2, "Reinstall with npm, yarn or pnpm", "rm -r ~/code/example-shop/node_modules", true),
+    item("build", "~/code/example-blog/.next", 1, "Recreated by the next build or dev run", "rm -r ~/code/example-blog/.next"),
+    item("personal", "~/Downloads/example-video.mp4", 3),
+  ],
+};
+
+export async function sample(command: string): Promise<unknown> {
+  if (command === "disk") await new Promise((r) => setTimeout(r, 700));
+  return command === "memory" ? memory : command === "disk" ? disk : undefined;
+}

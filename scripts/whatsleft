@@ -1,0 +1,818 @@
+#!/usr/bin/env python3
+"""whatsleft - how much RAM, VRAM and disk is left, what is using it, and what could be cleared.
+
+Read-only: it never deletes, stops or changes anything. Cleanup commands are printed
+for you to run yourself. Needs only Python 3.8+; VRAM needs nvidia-smi (NVIDIA only).
+
+  whatsleft              everything
+  whatsleft mem          RAM, VRAM and AI models only (fast)
+  whatsleft disk         disk space and cleanup candidates only
+"""
+import argparse
+import json
+import multiprocessing
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+
+HOME = os.path.expanduser("~")
+UID = os.getuid()
+MIB = 1024 ** 2
+GIB = 1024 ** 3
+DAY = 86400
+
+INTERPRETERS = re.compile(r"^(node|nodejs|bun|deno|java|ruby|php|perl|python[\d.]*)$")
+AI_RUNTIMES = re.compile(r"llama|ollama|vllm|sglang|lmstudio|lm-studio|koboldcpp|whisper|comfyui", re.I)
+MODEL_FILE = re.compile(r"\.(gguf|safetensors|ckpt|pth?|onnx)$", re.I)
+HF_DIR = re.compile(r"models--([^/]+?)--([^/]+)")
+BLOB = re.compile(r"sha256[-:]([0-9a-f]{64})")
+MODEL_FLAGS = ("--model", "-m", "--model-path", "--model_path", "--ckpt", "--checkpoint",
+               "--model-id", "--model_id", "-hf", "--hf-repo")
+OLLAMA_DIRS = [os.environ.get("OLLAMA_MODELS", ""), "/usr/share/ollama/.ollama/models",
+               "/var/lib/ollama/.ollama/models", "/var/lib/ollama/models", HOME + "/.ollama/models"]
+
+
+# ---------- helpers ----------
+
+def human(n):
+    if n is None:
+        return "?"
+    if n >= GIB:
+        return "%.1f GB" % (n / GIB)
+    if n >= MIB:
+        return "%.0f MB" % (n / MIB)
+    return "%.0f KB" % (n / 1024)
+
+
+def parse_size(text):
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([KMGT]?)i?B?", text.strip(), re.I)
+    if not m:
+        raise argparse.ArgumentTypeError("use a size such as 50M or 1G")
+    return int(float(m.group(1)) * 1024 ** " KMGT".index(m.group(2).upper() or " "))
+
+
+def tilde(path):
+    return "~" + path[len(HOME):] if path == HOME or path.startswith(HOME + "/") else path
+
+
+def read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def run(cmd, timeout=20):
+    """Run a read-only query command; '' if missing or failing."""
+    if not shutil.which(cmd[0]):
+        return ""
+    try:
+        env = dict(os.environ, LC_ALL="C")
+        return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=timeout, env=env).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def listdir(path):
+    try:
+        return sorted(os.listdir(path))
+    except OSError:
+        return []
+
+
+def kb_fields(text):
+    return {m.group(1): int(m.group(2)) * 1024
+            for m in re.finditer(r"^(\w+(?:\(\w+\))?):\s+(\d+) kB", text, re.M)}
+
+
+def under(path, folder):
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+# ---------- Ollama model names ----------
+
+def ollama_models():
+    """[{name, root, blobs:set(hex)}] from Ollama's manifests, old and new layout."""
+    found = {}
+    for root in dict.fromkeys(os.path.realpath(d) for d in OLLAMA_DIRS if d):
+        def digests(text, depth=0):
+            out = set(BLOB.findall(text))
+            if depth < 3:
+                for h in list(out):
+                    blob = os.path.join(root, "blobs", "sha256-" + h)
+                    try:
+                        small = os.path.getsize(blob) < MIB
+                    except OSError:
+                        continue
+                    body = read(blob) if small else ""
+                    if body.startswith("{") and '"schemaVersion"' in body:
+                        out |= digests(body, depth + 1)
+            return out
+
+        for layout in ("manifests", "manifests-v2"):
+            base = os.path.join(root, layout)
+            for folder, _, files in os.walk(base):
+                for tag in files:
+                    path = os.path.join(folder, tag)
+                    parts = os.path.relpath(path, base).split(os.sep)
+                    if len(parts) < 3:
+                        continue
+                    name = "/".join(p for p in parts[1:-1] if p != "library") + ":" + tag
+                    blobs = digests(read(path))
+                    if os.path.islink(path):
+                        blobs |= set(BLOB.findall(os.readlink(path)))
+                    entry = found.setdefault((root, name), {"name": name, "root": root, "blobs": set()})
+                    entry["blobs"] |= blobs
+    return list(found.values())
+
+
+def model_name(value, blob_names):
+    """Turn a model path or id into a readable name."""
+    m = BLOB.search(value)
+    if m:
+        return blob_names.get(m.group(1), "unknown Ollama model (%s)" % m.group(1)[:12])
+    m = HF_DIR.search(value)
+    if m:
+        return m.group(1) + "/" + m.group(2)
+    if value.startswith(("/", ".", "~")) or MODEL_FILE.search(value):
+        return os.path.basename(value.rstrip("/"))
+    return value
+
+
+# ---------- processes ----------
+
+def project_of(cwd):
+    """Name of the project folder that contains cwd, if it looks like one."""
+    path = cwd
+    while under(path, HOME) and path != HOME:
+        if any(os.path.exists(os.path.join(path, f))
+               for f in (".git", "package.json", "pyproject.toml", "requirements.txt")):
+            return os.path.basename(path)
+        path = os.path.dirname(path)
+    return os.path.basename(cwd) if under(cwd, HOME) and cwd != HOME else ""
+
+
+def app_label(exe, args, comm, cwd):
+    arg0 = args[0].split(" --")[0] if args else ""
+    base = os.path.basename(exe or arg0.split(" ")[0]) or comm
+    if re.fullmatch(r"v?\d[\d.]*", base):       # e.g. .../versions/2.1.0
+        base = comm
+    if not INTERPRETERS.match(base):
+        return base
+    title = os.path.basename(arg0.split(" ")[0])
+    if title and not INTERPRETERS.match(title):  # process renamed itself, e.g. next-server
+        name = title
+    else:
+        script, skip = "", False
+        for a in args[1:]:
+            if skip:
+                skip = False
+            elif a == "-m" and base.startswith("python"):
+                continue
+            elif a in ("-c", "-e", "-"):
+                break
+            elif a in ("--import", "--require", "-r", "--loader", "-X", "-W", "-cp", "-classpath"):
+                skip = True
+            elif a and not a.startswith("-"):
+                script = os.path.basename(a)
+                break
+        name = ("%s %s" % (base, script)).strip()
+    project = project_of(cwd) if cwd else ""
+    return "%s (%s)" % (name, project) if project else name
+
+
+def find_models(pid, args, label, on_gpu, blob_names):
+    names = []
+    runtime = on_gpu or AI_RUNTIMES.search(label)
+    for i, a in enumerate(args):
+        flag, eq, value = a.partition("=")
+        if flag not in MODEL_FLAGS:
+            continue
+        if flag == "-m" and re.match(r"python", label):   # python -m module
+            continue
+        if not eq:
+            value = args[i + 1] if i + 1 < len(args) else ""
+        if value and (runtime or MODEL_FILE.search(value) or BLOB.search(value)):
+            names.append(model_name(value, blob_names))
+    paths = {line.split(None, 5)[5] for line in read("/proc/%d/maps" % pid).splitlines()
+             if line.count("/") and len(line.split(None, 5)) == 6}
+    fd_dir = "/proc/%d/fd" % pid
+    for fd in listdir(fd_dir):
+        try:
+            paths.add(os.readlink(os.path.join(fd_dir, fd)))
+        except OSError:
+            pass
+    for p in sorted(paths):
+        if MODEL_FILE.search(p) or "/blobs/sha256-" in p or (HF_DIR.search(p) and "/blobs/" in p):
+            names.append(model_name(p, blob_names))
+    return list(dict.fromkeys(names))
+
+
+def gpu_info():
+    """(gpus, {pid: {"vram", "compute", "name"}})"""
+    gpus, procs = [], {}
+    text = run(["nvidia-smi", "-q", "-x"])
+    try:
+        root = ET.fromstring(text) if text else None
+    except ET.ParseError:
+        root = None
+    if root is None:
+        return gpus, procs
+
+    def mib(node, tag):
+        m = re.match(r"(\d+) MiB", (node.findtext(tag) or "") if node is not None else "")
+        return int(m.group(1)) * MIB if m else None
+
+    for g in root.findall("gpu"):
+        fb = g.find("fb_memory_usage")
+        gpus.append({"name": g.findtext("product_name") or "GPU", "total": mib(fb, "total"),
+                     "used": mib(fb, "used"), "free": mib(fb, "free"), "reserved": mib(fb, "reserved")})
+        for p in g.iter("process_info"):
+            try:
+                pid = int(p.findtext("pid"))
+            except (TypeError, ValueError):
+                continue
+            entry = procs.setdefault(pid, {"vram": 0, "compute": False, "name": ""})
+            entry["vram"] += mib(p, "used_memory") or 0
+            entry["compute"] |= "C" in (p.findtext("type") or "")
+            entry["name"] = p.findtext("process_name") or ""
+    return gpus, procs
+
+
+def processes(gpu_procs, blob_names):
+    out = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        pid, base = int(entry), "/proc/" + entry
+        status = read(base + "/status")
+        mem = kb_fields(status)
+        if "VmRSS" not in mem:      # kernel thread, or already gone
+            continue
+        comm = re.search(r"^Name:\t(.*)", status).group(1)
+        # PSS splits shared memory fairly, so apps add up; other users' processes need an estimate.
+        pss = kb_fields(read(base + "/smaps_rollup")).get("Pss")
+        ram = pss if pss is not None else mem.get("RssAnon", 0) + mem.get("RssShmem", 0)
+        args = [a for a in read(base + "/cmdline").split("\0") if a]
+        links = {}
+        for k in ("exe", "cwd"):
+            try:
+                links[k] = os.readlink(base + "/" + k).replace(" (deleted)", "")
+            except OSError:
+                links[k] = ""
+        gpu = gpu_procs.get(pid, {})
+        label = app_label(links["exe"], args, comm, links["cwd"])
+        models = []
+        if gpu.get("compute") or ram > 200 * MIB or AI_RUNTIMES.search(label):
+            models = find_models(pid, args, label, gpu.get("compute"), blob_names)
+        out.append({"pid": pid, "app": label, "ram": ram, "estimated": pss is None,
+                    "swap": mem.get("VmSwap", 0), "vram": gpu.get("vram", 0),
+                    "compute": gpu.get("compute", False), "models": models,
+                    "cwd": links["cwd"], "exe": links["exe"]})
+    seen = {p["pid"] for p in out}
+    for pid, gpu in gpu_procs.items():      # GPU processes not visible in /proc
+        if pid not in seen:
+            name = os.path.basename(gpu["name"].split(" --")[0]) or "pid %d" % pid
+            out.append({"pid": pid, "app": name, "ram": 0, "estimated": True, "swap": 0,
+                        "vram": gpu["vram"], "compute": gpu["compute"], "models": [],
+                        "cwd": "", "exe": ""})
+    return out
+
+
+def collect_memory(procs, gpus):
+    mi = kb_fields(read("/proc/meminfo"))
+    apps = {}
+    for p in procs:
+        a = apps.setdefault(p["app"], {"app": p["app"], "ram": 0, "swap": 0, "vram": 0,
+                                       "processes": 0, "estimated": False})
+        for k in ("ram", "swap", "vram"):
+            a[k] += p[k]
+        a["processes"] += 1
+        a["estimated"] |= p["estimated"]
+    models = [{"models": p["models"], "app": p["app"], "pid": p["pid"], "ram": p["ram"],
+               "vram": p["vram"], "estimated": p["estimated"]}
+              for p in procs if p["models"] or (p["compute"] and p["vram"])]
+    return {
+        "ram": {"total": mi["MemTotal"], "available": mi["MemAvailable"],
+                "used": mi["MemTotal"] - mi["MemAvailable"]},
+        "swap": {"total": mi.get("SwapTotal", 0), "free": mi.get("SwapFree", 0)},
+        "gpus": gpus,
+        "apps": sorted(apps.values(), key=lambda a: -a["ram"]),
+        "models": sorted(models, key=lambda m: -(m["vram"] + m["ram"])),
+    }
+
+
+# ---------- disk ----------
+
+def filesystems():
+    out, seen = [], set()
+    for line in read("/proc/mounts").splitlines():
+        dev, mount, fstype = line.split()[:3]
+        if not dev.startswith("/dev/") or dev.startswith("/dev/loop") or dev in seen:
+            continue
+        mount = re.sub(r"\\(\d{3})", lambda m: chr(int(m.group(1), 8)), mount)
+        try:
+            s = os.statvfs(mount)
+        except OSError:
+            continue
+        seen.add(dev)
+        total = s.f_blocks * s.f_frsize
+        if total < 2 * GIB:     # boot/EFI partitions
+            continue
+        out.append({"mount": mount, "type": fstype, "total": total,
+                    "used": total - s.f_bfree * s.f_frsize, "free": s.f_bavail * s.f_frsize})
+    return out
+
+
+def measure(path):
+    """Size a tree without following links or leaving its filesystem.
+
+    'frees' leaves out files that are also hard-linked from outside the tree
+    (uv and conda do this), since deleting the tree would not free those.
+    """
+    size = frees = newest = 0
+    partial = False
+    links = {}
+    try:
+        top = os.lstat(path)
+    except OSError:
+        return {"size": 0, "frees": 0, "newest": 0, "partial": True}
+    if not os.path.isdir(path) or os.path.islink(path):
+        n = top.st_blocks * 512
+        return {"size": n, "frees": n if top.st_nlink == 1 else 0, "newest": top.st_mtime, "partial": False}
+    newest = top.st_mtime
+    size = frees = top.st_blocks * 512
+    stack = [path]
+    while stack:
+        try:
+            with os.scandir(stack.pop()) as it:
+                for e in it:
+                    try:
+                        st = e.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if st.st_dev != top.st_dev:
+                        continue
+                    n = st.st_blocks * 512
+                    newest = max(newest, st.st_mtime)
+                    if e.is_dir(follow_symlinks=False):
+                        stack.append(e.path)
+                    elif st.st_nlink > 1:
+                        seen = links.setdefault(st.st_ino, [0, st.st_nlink, n])
+                        seen[0] += 1
+                        continue
+                    size += n
+                    frees += n
+        except OSError:
+            partial = True
+    for count, nlink, n in links.values():
+        size += n
+        if count >= nlink:
+            frees += n
+    return {"size": size, "frees": frees, "newest": newest, "partial": partial}
+
+
+def build_folder(parent, name, siblings):
+    """Restore hint if parent/name is generated content, else None."""
+    if name == "node_modules" and "package.json" in siblings:
+        return "reinstall with npm/yarn/pnpm install"
+    if name in (".next", ".nuxt", ".turbo", ".parcel-cache"):
+        return "recreated by the next build or dev run"
+    if name == "target" and "Cargo.toml" in siblings:
+        return "recreated by cargo build"
+    if name == "Library" and "Assets" in siblings and "ProjectSettings" in siblings:
+        return "Unity re-imports it (slow)"
+    if os.path.exists(os.path.join(parent, name, "pyvenv.cfg")):
+        return "recreate the venv and reinstall its packages"
+    return None
+
+
+def scan_tree(path, depth, big):
+    """Look for generated folders and big files; return subfolders at the depth limit for later."""
+    builds, files, later = [], [], []
+    stack = [(path, depth)]
+    try:
+        dev = os.lstat(path).st_dev
+    except OSError:
+        return builds, files, later
+    while stack:
+        folder, left = stack.pop()
+        try:
+            with os.scandir(folder) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        names = {e.name for e in entries}
+        for e in entries:
+            try:
+                if e.is_symlink():
+                    continue
+                if e.is_dir():
+                    hint = build_folder(folder, e.name, names)
+                    if hint:
+                        builds.append((e.path, hint))
+                    elif e.name == ".git" or e.name == "node_modules":
+                        continue
+                    elif e.stat(follow_symlinks=False).st_dev == dev:
+                        if left > 0:
+                            stack.append((e.path, left - 1))
+                        else:
+                            later.append(e.path)
+                elif e.is_file():
+                    st = e.stat(follow_symlinks=False)
+                    if st.st_blocks * 512 >= big:
+                        files.append((e.path, st.st_blocks * 512, st.st_mtime))
+            except OSError:
+                continue
+    return builds, files, later
+
+
+CACHE_HINTS = {
+    "pip": "pip cache purge",
+    "uv": "uv cache clean",
+    "google-chrome": "Chrome > Settings > Delete browsing data > Cached images and files",
+    "thumbnails": "rm -r ~/.cache/thumbnails",
+    "composer": "composer clear-cache",
+}
+MODEL_CACHES = {"torch": "PyTorch downloaded weights", "hy3dgen": "Hunyuan3D weights",
+                "whisper": "Whisper weights", "modelscope": "ModelScope models"}
+GROUPS = [
+    ("cache", "Caches", "downloaded or rebuilt again when needed"),
+    ("leftover", "Old leftovers", "logs, trash, old versions; gone for good once deleted"),
+    ("build", "Project build folders", "can be recreated, but the project won't run until you do"),
+    ("model", "AI models", "large re-download if you need them again"),
+    ("personal", "Your own files", "only you can judge; check before deleting"),
+]
+
+
+def nice_worker():
+    os.nice(10)
+
+
+def paths_in_use(procs):
+    """Every file a visible process has open, mapped or runs in, plus all parent folders.
+
+    Other users' processes can't be inspected without sudo.
+    """
+    used = set()
+    for p in procs:
+        base = "/proc/%d" % p["pid"]
+        found = {p["cwd"], p["exe"]}
+        for line in read(base + "/maps").splitlines():
+            col = line.split(None, 5)
+            if len(col) == 6:
+                found.add(col[5])
+        for fd in listdir(base + "/fd"):
+            try:
+                found.add(os.readlink("%s/fd/%s" % (base, fd)))
+            except OSError:
+                pass
+        for path in found:
+            while path.startswith("/") and path != "/" and path not in used:
+                used.add(path)
+                path = os.path.dirname(path)
+    return used
+
+
+def collect_disk(procs, models, min_size, big, extra_roots, progress):
+    items = []
+    used = paths_in_use(procs)
+    cwds = {p["cwd"] for p in procs if p["cwd"] and not under(HOME, p["cwd"])}
+    active_models = {m for p in procs for m in p["models"]}
+    running = {p["app"] for p in procs}
+
+    def add(group, name, size, note="", how="", in_use=False, path="", partial=False):
+        if size >= min_size:
+            items.append({"group": group, "name": name, "frees": size, "note": note, "how": how,
+                          "in_use": bool(in_use), "path": path, "partial": partial})
+
+    # (path, callback(result)) pairs to size in the worker pool
+    todo = []
+
+    def later(group, name, path, note="", how="", in_use=False, adjust=None):
+        in_use = in_use or (path in used and group != "leftover")
+        def done(r):
+            n = r["frees"]
+            extra = note
+            if r["size"] - n >= min_size:
+                extra = (note + "; " if note else "") + "%s more is shared with other folders" % human(r["size"] - n)
+            add(group, name, adjust(n) if adjust else n, extra, how, in_use, path, r["partial"])
+        todo.append((path, done))
+
+    def rm(path):
+        return "rm -r " + shlex.quote(path)
+
+    # Caches in ~/.cache, with model stores split out
+    cache = HOME + "/.cache"
+    for name in listdir(cache):
+        path = os.path.join(cache, name)
+        if os.path.islink(path) or not os.path.isdir(path):
+            continue
+        if name == "huggingface":
+            for sub in listdir(path):
+                if sub != "hub":
+                    later("cache", "Hugging Face " + sub, os.path.join(path, sub), how=rm(os.path.join(path, sub)))
+            for sub in listdir(path + "/hub"):
+                m = HF_DIR.fullmatch(sub)
+                full = os.path.join(path, "hub", sub)
+                if m:
+                    model = m.group(1) + "/" + m.group(2)
+                    later("model", "Hugging Face: " + model, full, how=rm(full), in_use=model in active_models)
+                elif os.path.isdir(full):
+                    later("cache", "Hugging Face hub/" + sub, full, how=rm(full))
+        elif name in MODEL_CACHES:
+            later("model", MODEL_CACHES[name], path, how=rm(path))
+        else:
+            busy = name == "google-chrome" and "chrome" in running
+            later("cache", tilde(path), path, how=CACHE_HINTS.get(name, rm(path)), in_use=busy)
+    later("cache", "npm download cache", HOME + "/.npm/_cacache", how="npm cache clean --force")
+    later("cache", "npx packages", HOME + "/.npm/_npx", how=rm(HOME + "/.npm/_npx"))
+    for path in (HOME + "/.gradle/caches", HOME + "/.cargo/registry", HOME + "/go/pkg/mod/cache"):
+        later("cache", tilde(path), path, how=rm(path))
+    later("cache", "apt package downloads", "/var/cache/apt/archives", how="sudo apt clean")
+
+    # Conda
+    for conda in ("miniconda3", "anaconda3", "miniforge3", "mambaforge"):
+        root = os.path.join(HOME, conda)
+        later("cache", "conda package cache", root + "/pkgs", how="conda clean --all")
+        for env in listdir(root + "/envs"):
+            path = os.path.join(root, "envs", env)
+            if os.path.isdir(path):
+                later("build", "conda env: " + env, path, "needs reinstalling",
+                      "conda env remove -n " + shlex.quote(env))
+
+    # Leftovers
+    trash = HOME + "/.local/share/Trash"
+    later("leftover", "Trash", trash, how="empty it in Files, or: gio trash --empty")
+    for path in ("/var/log/journal",):
+        keep = 500 * MIB
+        later("leftover", "system journal", path, "if trimmed to 500 MB",
+              "sudo journalctl --vacuum-size=500M", adjust=lambda n: n - keep)
+    later("leftover", "crash reports", "/var/crash", how="sudo rm /var/crash/*")
+    rotated = 0
+    for folder, dirs, files in os.walk("/var/log"):
+        if "journal" in dirs:
+            dirs.remove("journal")
+        for f in files:
+            if re.search(r"\.(gz|xz|old|\d+)$", f):
+                try:
+                    rotated += os.lstat(os.path.join(folder, f)).st_blocks * 512
+                except OSError:
+                    pass
+    add("leftover", "old rotated logs", rotated, "files in /var/log ending .1, .gz, ...",
+        "sudo find /var/log -type f -regex '.*\\.\\(gz\\|xz\\|old\\|[0-9]+\\)' -delete", path="/var/log")
+    snaps = [c for c in (l.split() for l in run(["snap", "list", "--all"]).splitlines()[1:]) if len(c) >= 6]
+    enabled = {c[0] for c in snaps if "disabled" not in c[-1]}
+    for col in snaps:
+        if "disabled" in col[-1] and col[0] in enabled:
+            try:
+                size = os.stat("/var/lib/snapd/snaps/%s_%s.snap" % (col[0], col[2])).st_blocks * 512
+            except OSError:
+                continue
+            add("leftover", "old snap: %s %s" % (col[0], col[1]), size, "newer version is installed",
+                "sudo snap remove %s --revision=%s" % (col[0], col[2]))
+
+    old_tmp = []
+
+    def tmp_done(path):
+        def done(r):
+            if r["newest"] < time.time() - 7 * DAY and path not in used:
+                old_tmp.append((path, r["frees"]))
+        return done
+    for name in listdir("/tmp"):
+        path = "/tmp/" + name
+        try:
+            if os.lstat(path).st_uid == UID and not name.startswith("."):
+                todo.append((path, tmp_done(path)))
+        except OSError:
+            pass
+
+    # Ollama: count only the files no other model shares
+    owners = defaultdict(set)
+    for m in models:
+        for b in m["blobs"]:
+            owners[(m["root"], b)].add(m["name"])
+    for m in models:
+        own = shared = 0
+        newest = 0
+        for b in m["blobs"]:
+            try:
+                st = os.stat(os.path.join(m["root"], "blobs", "sha256-" + b))
+            except OSError:
+                continue
+            if len(owners[(m["root"], b)]) == 1:
+                own += st.st_blocks * 512
+            else:
+                shared += st.st_blocks * 512
+            newest = max(newest, st.st_mtime)
+        note = "downloaded " + time.strftime("%d %b %Y", time.localtime(newest)) if newest else ""
+        if shared >= min_size:
+            note += "; %s more is shared with other models" % human(shared)
+        add("model", "Ollama: " + m["name"], own, note, "ollama rm " + shlex.quote(m["name"]),
+            m["name"] in active_models, m["root"])
+
+    # Downloads and the project scan
+    downloads = HOME + "/Downloads"
+    for name in listdir(downloads):
+        path = os.path.join(downloads, name)
+        later("personal", tilde(path), path)
+    skip = {"Downloads", "miniconda3", "anaconda3", "miniforge3", "mambaforge", "snap", "go"}
+    roots = [os.path.join(HOME, n) for n in listdir(HOME) if n not in skip and not n.startswith(".")]
+    roots = [r for r in roots if os.path.isdir(r) and not os.path.islink(r)]
+    roots += [os.path.realpath(r) for r in extra_roots]
+
+    ctx = multiprocessing.get_context("fork")
+    workers = max(2, min(8, (os.cpu_count() or 2) // 2))
+    with ProcessPoolExecutor(workers, mp_context=ctx, initializer=nice_worker) as pool:
+        sized = [(cb, path, pool.submit(measure, path)) for path, cb in todo if os.path.lexists(path)]
+        level, depth = [r for r in dict.fromkeys(roots)], 2
+        files = []
+        while level:
+            nxt = []
+            for job in [pool.submit(scan_tree, r, depth, big) for r in level]:
+                builds, found, more = job.result()
+                files += found
+                nxt += more
+                for path, hint in builds:
+                    project = os.path.dirname(path)
+                    busy = path in used or any(under(c, project) for c in cwds)
+
+                    def done(r, path=path, hint=hint, busy=busy):
+                        note = hint
+                        if r["size"] - r["frees"] >= min_size:
+                            note += "; %s more is shared with other folders" % human(r["size"] - r["frees"])
+                        add("build", tilde(path), r["frees"], note, rm(path), busy, path, r["partial"])
+                    sized.append((done, path, pool.submit(measure, path)))
+            level, depth = nxt, 10 ** 6
+        for i, (cb, path, job) in enumerate(sized, 1):
+            progress("Measuring folders %d/%d" % (i, len(sized)))
+            cb(job.result())
+
+    for path, size, mtime in dict((f[0], f) for f in files).values():
+        note = "changed " + time.strftime("%d %b %Y", time.localtime(mtime))
+        if re.search(r"\.(ibd|myd|mdb|sqlite3?|db)$|/(ibdata|undo_|binlog\.|ib_logfile)[^/]*$", path, re.I):
+            note += "; database file, don't delete it by hand"
+        add("personal", tilde(path), size, note, path=path,
+            in_use=path in used or any(under(path, c) for c in cwds))
+    add("leftover", "%d old items in /tmp" % len(old_tmp), sum(s for _, s in old_tmp),
+        "yours, untouched for 7+ days", "check /tmp; a reboot may clear it too", path="/tmp")
+    progress("")
+    return {"filesystems": filesystems(), "candidates": sorted(items, key=lambda i: -i["frees"])}
+
+
+# ---------- output ----------
+
+class Printer:
+    def __init__(self):
+        self.color = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+        self.width = shutil.get_terminal_size((110, 24)).columns
+
+    def style(self, text, code):
+        return "\033[%sm%s\033[0m" % (code, text) if self.color else text
+
+    def head(self, text):
+        print("\n" + self.style(text, "1"))
+
+    def meter(self, label, used, total, free, suffix=""):
+        frac = used / total if total else 0
+        full = round(frac * 20)
+        bar = self.style("█" * full, "31" if frac > .9 else "33" if frac > .75 else "32") + "░" * (20 - full)
+        print("  %-10s %s  %s left of %s%s" % (label, bar, self.style(human(free), "1"), human(total), suffix))
+
+    def clip(self, text, n):
+        return text if len(text) <= n else text[:n // 2 - 1] + "…" + text[-(n - n // 2):]
+
+
+def show_memory(m, top, pr):
+    pr.head("MEMORY LEFT")
+    pr.meter("RAM", m["ram"]["used"], m["ram"]["total"], m["ram"]["available"])
+    for i, g in enumerate(m["gpus"]):
+        label = "VRAM" if len(m["gpus"]) == 1 else "VRAM %d" % i
+        if g["total"]:
+            pr.meter(label, g["total"] - (g["free"] or 0), g["total"], g["free"] or 0, "  (%s)" % g["name"])
+    if not m["gpus"]:
+        print("  VRAM       not available (needs an NVIDIA GPU with nvidia-smi)")
+    s = m["swap"]
+    if s["total"]:
+        pr.meter("Swap", s["total"] - s["free"], s["total"], s["free"])
+
+    def table(title, rows, key):
+        pr.head(title)
+        print("  %9s %9s %9s  %s" % ("RAM", "Swap", "VRAM", "Application"))
+        for a in rows[:top]:
+            count = " ×%d" % a["processes"] if a["processes"] > 1 else ""
+            print("  %9s %9s %9s  %s" % (("~" if a["estimated"] else "") + human(a["ram"]),
+                                         human(a["swap"]) if a["swap"] >= MIB else "-",
+                                         human(a["vram"]) if a["vram"] else "-",
+                                         pr.clip(a["app"] + count, max(30, pr.width - 34))))
+        rest = rows[top:]
+        if rest:
+            print("  %9s %29s %d more (--top N shows more)" % (human(sum(a[key] for a in rest)), "", len(rest)))
+
+    table("APPS USING RAM", m["apps"], "ram")
+    gpu_apps = sorted((a for a in m["apps"] if a["vram"]), key=lambda a: -a["vram"])
+    if gpu_apps:
+        pr.head("APPS USING VRAM")
+        for a in gpu_apps[:top]:
+            print("  %9s  %s" % (human(a["vram"]), a["app"]))
+    if any(a["estimated"] for a in m["apps"][:top]):
+        print("  ~ estimate: includes another user's processes (run with sudo for exact figures)")
+
+    pr.head("AI MODELS LOADED")
+    if not m["models"]:
+        print("  None found.")
+    for x in m["models"]:
+        names = ", ".join(x["models"]) or "unidentified model or GPU job"
+        print("  %s\n      %s VRAM, %s%s RAM, run by %s (pid %d)" % (
+            pr.style(names, "1"), human(x["vram"]), "~" if x["estimated"] else "", human(x["ram"]), x["app"], x["pid"]))
+
+
+def show_disk(d, top, pr):
+    pr.head("DISK SPACE")
+    for f in d["filesystems"]:
+        print("  %s" % f["mount"])
+        pr.meter("", f["used"], f["used"] + f["free"], f["free"], "  (%s used)" % human(f["used"]))
+    pr.head("WHAT YOU COULD CLEAR  (nothing has been deleted)")
+    print("  Sizes are what deleting would actually free. [IN USE] = a running program is using it")
+    print("  (programs run by other users can't be checked without sudo).")
+    for key, title, about in GROUPS:
+        rows = [i for i in d["candidates"] if i["group"] == key]
+        if not rows:
+            continue
+        print("\n  %s  %s - %s" % (pr.style("%9s" % human(sum(i["frees"] for i in rows)), "1"),
+                                   pr.style(title, "1"), about))
+        for i in rows[:top]:
+            tag = pr.style(" [IN USE]", "33") if i["in_use"] else ""
+            size = (">" if i["partial"] else "") + human(i["frees"])
+            print("  %9s    %s%s" % (size, pr.clip(i["name"], max(40, pr.width - 26)), tag))
+            detail = "  |  ".join(x for x in (i["note"], i["how"]) if x)
+            if detail:
+                print("               " + pr.style(detail, "2"))
+        rest = rows[top:]
+        if rest:
+            print("  %9s    %d more (--top N shows more)" % (human(sum(i["frees"] for i in rest)), len(rest)))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", nargs="?", choices=["all", "mem", "disk"], default="all")
+    ap.add_argument("--top", type=int, default=10, metavar="N", help="rows per list (default 10)")
+    ap.add_argument("--min", type=parse_size, default="50M", metavar="SIZE", help="hide cleanup items smaller than this (default 50M)")
+    ap.add_argument("--big", type=parse_size, default="1G", metavar="SIZE", help="list your own files at least this big (default 1G)")
+    ap.add_argument("--scan", action="append", default=[], metavar="DIR", help="also search DIR (e.g. another drive) for build folders and big files")
+    ap.add_argument("--json", action="store_true", help="machine-readable output, sizes in bytes")
+    o = ap.parse_args()
+    if o.top < 1:
+        ap.error("--top must be at least 1")
+    for d in o.scan:
+        if not os.path.isdir(d):
+            ap.error("--scan: not a folder: " + d)
+
+    def progress(text):
+        if sys.stderr.isatty() and not o.json:
+            sys.stderr.write("\r\033[K" + text)
+            sys.stderr.flush()
+
+    ollama = ollama_models()
+    blob_names = defaultdict(list)
+    for m in ollama:
+        for b in m["blobs"]:
+            blob_names[b].append(m["name"])
+    blob_names = {b: " / ".join(sorted(set(n))) for b, n in blob_names.items()}
+    gpus, gpu_procs = gpu_info()
+    procs = processes(gpu_procs, blob_names)
+    pr, result = Printer(), {}
+    if o.what != "disk":
+        result["memory"] = collect_memory(procs, gpus)
+        if not o.json:
+            show_memory(result["memory"], o.top, pr)
+            sys.stdout.flush()
+    if o.what != "mem":
+        # A shared blob is labelled "a / b"; split so each model counts as in use.
+        for p in procs:
+            p["models"] = [n for m in p["models"] for n in m.split(" / ")]
+        result["disk"] = collect_disk(procs, ollama, o.min, o.big, o.scan, progress)
+        if not o.json:
+            show_disk(result["disk"], o.top, pr)
+    if o.json:
+        json.dump(result, sys.stdout, indent=2)
+        print()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        sys.exit(1)

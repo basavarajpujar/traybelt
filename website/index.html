@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Traybelt: a tool belt for developers in your system tray</title>
+  <meta name="description" content="See how much RAM, VRAM and disk space is left, which apps and AI models are using it, and what you could clear. Free and open source.">
+  <meta property="og:title" content="Traybelt">
+  <meta property="og:description" content="A free, open source tool belt for developers that lives in your system tray.">
+  <link rel="icon" href="images/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="#top"><img src="images/icon.svg" alt="" width="36" height="36">Traybelt</a>
+    <nav><a href="#memory">Memory</a><a href="#disk">Disk</a><a href="#platforms">Platforms</a><a href="https://github.com/basavarajpujar/traybelt">GitHub</a></nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <h1>Know what's left before you run&nbsp;out.</h1>
+      <div>
+        <p>Traybelt sits in your system tray and shows how much RAM, VRAM and disk space you have left. Open it to see which apps and AI models are using the rest.</p>
+        <p><a class="button" href="https://github.com/basavarajpujar/traybelt">View the source on GitHub</a></p>
+        <p class="quiet">In development. Linux comes first, and there are no downloads yet.</p>
+      </div>
+    </section>
+
+    <section id="memory">
+      <h2>Which app, and which model</h2>
+      <p>Each bar is split by what's filling it. Dev servers are named after their project, so you can tell five <code>node</code> processes apart. If a local AI model is loaded, Traybelt names it when it can work out which one it is.</p>
+      <picture>
+        <source srcset="images/memory-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="images/memory-light.png" width="940" height="640" alt="Traybelt's Memory page: bars for RAM, VRAM and swap divided by app, then the loaded AI model and a list of applications.">
+      </picture>
+    </section>
+
+    <section id="disk">
+      <h2>What you could clear, and what it costs you</h2>
+      <p>Traybelt finds caches, old logs, build folders and downloaded models, and shows how much space deleting each one would really free. It marks what it can see is in use. You get a command to copy, and you decide whether to run it.</p>
+      <picture>
+        <source srcset="images/disk-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="images/disk-light.png" width="940" height="640" loading="lazy" alt="Traybelt's Disk cleanup page: caches and project build folders with sizes, in-use labels and buttons that copy a command.">
+      </picture>
+      <p class="quiet">Screenshots show example data.</p>
+    </section>
+
+    <section>
+      <h2>It only looks</h2>
+      <dl>
+        <div><dt>Nothing is deleted</dt><dd>Traybelt has no delete button. Cleanup commands are text for you to copy.</dd></div>
+        <div><dt>Nothing is sent</dt><dd>There's no account and no tracking. What it finds stays on your computer.</dd></div>
+        <div><dt>Nothing is hidden</dt><dd>The code is open source under the MIT license.</dd></div>
+      </dl>
+    </section>
+
+    <section id="platforms">
+      <h2>One tool on every system</h2>
+      <table>
+        <tr><th scope="row">Linux</th><td>In development</td></tr>
+        <tr><th scope="row">macOS</th><td>Planned</td></tr>
+        <tr><th scope="row">Windows</th><td>Planned</td></tr>
+      </table>
+      <p>VRAM figures need an NVIDIA graphics card for now.</p>
+      <p>Memory and disk cleanup are the first two utilities. Each one is a separate module, so there's room on the belt. <a href="https://github.com/basavarajpujar/traybelt/issues">Suggest the next one</a>.</p>
+    </section>
+  </main>
+
+  <footer>Traybelt is free and open source under the MIT license.</footer>
+</body>
+</html>
