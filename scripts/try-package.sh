@@ -17,6 +17,7 @@ case "$1" in
     apt-get update -qq
     apt-get install -y -qq xvfb dbus-x11 x11-utils libgl1 libegl1 libgbm1 libfontconfig1 libfribidi0 libharfbuzz0b libthai0 >/dev/null
     cp "$packages/traybelt-linux-x86_64.AppImage" /tmp/traybelt.AppImage
+    chmod +x /tmp/traybelt.AppImage # downloads are never executable
     app=(/tmp/traybelt.AppImage --appimage-extract-and-run) ;;
 esac
 # A container has no nested sandbox for the page process.
