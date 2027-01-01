@@ -2,7 +2,7 @@
 
 A tool belt for developers that lives in your system tray. Free and open source.
 
-**Status:** in development. Linux comes first; macOS and Windows are planned and have not been tested yet.
+**[Download for Linux](https://github.com/basavarajpujar/traybelt/releases/latest)**. macOS and Windows are planned.
 
 ![Traybelt's Memory page, with example data](website/images/memory-light.png)
 
@@ -12,6 +12,35 @@ A tool belt for developers that lives in your system tray. Free and open source.
 - **Disk cleanup:** how much space is left, what you could clear, and how much each item would really free.
 
 Traybelt only looks. It never deletes anything: you copy a command and run it yourself. It sends nothing over the network.
+
+## Install
+
+For Linux on 64-bit Intel and AMD computers.
+
+**Ubuntu 22.04+, Debian 12+, Linux Mint 21+**
+
+```
+wget https://github.com/basavarajpujar/traybelt/releases/latest/download/traybelt-linux-amd64.deb
+sudo apt install ./traybelt-linux-amd64.deb
+```
+
+**Fedora**
+
+```
+sudo dnf install https://github.com/basavarajpujar/traybelt/releases/latest/download/traybelt-linux-x86_64.rpm
+```
+
+**Other Linux**, without installing
+
+```
+wget https://github.com/basavarajpujar/traybelt/releases/latest/download/traybelt-linux-x86_64.AppImage
+chmod +x traybelt-linux-x86_64.AppImage
+./traybelt-linux-x86_64.AppImage
+```
+
+Then open **Traybelt** from your applications menu. To keep it in the tray, choose **Start at login** from its tray menu. GNOME outside Ubuntu needs the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/) to show tray icons.
+
+To update, install the newer package the same way. To remove it: `sudo apt remove traybelt` or `sudo dnf remove traybelt`.
 
 ## Build it
 
@@ -30,11 +59,7 @@ npm run tauri build    # make installers in target/release/bundle
 cargo test             # test the measurements
 ```
 
-`npm run tauri build -- --bundles deb` makes only the Debian package. The `.deb` has been built on Ubuntu 24.04. The AppImage has not been built successfully yet: packaging hit a time limit on the first attempts, so treat it as untested.
-
 `npm run dev` on its own serves the interface at http://localhost:1420 with made-up data, for working on it in a browser.
-
-On GNOME, tray icons need the AppIndicator extension. Ubuntu includes it.
 
 ## Add a utility
 
@@ -46,6 +71,12 @@ On GNOME, tray icons need the AppIndicator extension. Ubuntu includes it.
 ## Command line version
 
 `scripts/whatsleft` is the Python script Traybelt grew out of. It shows the same information in a terminal on Linux, and also only looks. It needs Python 3.8 or newer: run `scripts/whatsleft --help`.
+
+## Release
+
+1. Set the new version in `Cargo.toml`, `package.json` and `src-tauri/tauri.conf.json`, and describe it in `RELEASE_NOTES.md`.
+2. Push a tag such as `v0.1.0`. GitHub builds the packages, tries them on several distributions and prepares a draft release.
+3. Check the draft on GitHub, then publish it.
 
 ## Website
 

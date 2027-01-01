@@ -1,25 +1,67 @@
-# Pushing a tag such as v0.1.0 builds Linux packages into a draft release.
-# Nothing is public until someone publishes the draft.
+# Builds the Linux packages, then installs and starts each one.
+# Pushing a tag such as v0.1.0 also puts them in a draft release; nothing is
+# public until someone publishes the draft. Run it by hand to only try the build.
 name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
-  linux:
+  build:
     # An older Ubuntu keeps the packages working on more distributions.
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
+      - name: The tag matches the app's version
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./src-tauri/tauri.conf.json').version")"
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev
       - run: npm ci
-      - uses: tauri-apps/tauri-action@v0
+      - run: npm run tauri build -- --bundles deb,rpm,appimage
+      # Names without a version keep "latest" download links working.
+      - name: Collect packages
+        run: |
+          mkdir packages
+          cp target/release/bundle/deb/*.deb packages/traybelt-linux-amd64.deb
+          cp target/release/bundle/rpm/*.rpm packages/traybelt-linux-x86_64.rpm
+          cp target/release/bundle/appimage/*.AppImage packages/traybelt-linux-x86_64.AppImage
+          chmod +x packages/*.AppImage
+          cd packages && sha256sum traybelt-* | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with: { name: packages, path: packages, if-no-files-found: error }
+
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:22.04", kind: deb }
+          - { image: "ubuntu:24.04", kind: deb }
+          - { image: "debian:12", kind: deb }
+          - { image: "fedora:latest", kind: rpm }
+          - { image: "ubuntu:24.04", kind: appimage }
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: packages }
+      - run: docker run --rm -v "$PWD:/work:ro" ${{ matrix.image }} bash /work/scripts/try-package.sh ${{ matrix.kind }}
+
+  draft:
+    needs: try
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: packages }
+      - run: gh release create "$GITHUB_REF_NAME" packages/* --draft --verify-tag --title "Traybelt $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Traybelt ${{ github.ref_name }}
-          releaseDraft: true
+          GH_TOKEN: ${{ github.token }}
