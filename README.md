@@ -38,7 +38,9 @@ chmod +x traybelt-linux-x86_64.AppImage
 ./traybelt-linux-x86_64.AppImage
 ```
 
-Then open **Traybelt** from your applications menu. To keep it in the tray, choose **Start at login** from its tray menu. GNOME outside Ubuntu needs the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/) to show tray icons.
+The AppImage uses your desktop's own graphics libraries. If it reports that `libGLESv2.so.2` is missing on a very small system, install it: the package is `libgles2` on Debian and Ubuntu.
+
+Once installed, open **Traybelt** from your applications menu. To keep it in the tray, choose **Start at login** from its tray menu. GNOME outside Ubuntu needs the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/) to show tray icons.
 
 To update, install the newer package the same way. To remove it: `sudo apt remove traybelt` or `sudo dnf remove traybelt`.
 

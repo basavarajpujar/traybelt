@@ -15,7 +15,7 @@ case "$1" in
   appimage)
     # Libraries every desktop has, but a bare container doesn't.
     apt-get update -qq
-    apt-get install -y -qq xvfb dbus-x11 x11-utils libgl1 libegl1 libgbm1 libfontconfig1 libfribidi0 libharfbuzz0b libthai0 >/dev/null
+    apt-get install -y -qq xvfb dbus-x11 x11-utils libgl1 libegl1 libgles2 libgbm1 libdrm2 libwayland-client0 libx11-xcb1 libgmp10 libfontconfig1 libfribidi0 libharfbuzz0b libthai0 >/dev/null
     cp "$packages/traybelt-linux-x86_64.AppImage" /tmp/traybelt.AppImage
     chmod +x /tmp/traybelt.AppImage # downloads are never executable
     app=(/tmp/traybelt.AppImage --appimage-extract-and-run) ;;
