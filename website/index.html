@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Traybelt: a tool belt for developers in your system tray</title>
-  <meta name="description" content="See how much RAM, VRAM and disk space is left, which apps and AI models are using it, and what you could clear. Free and open source.">
+  <meta name="description" content="See how much RAM, VRAM and disk space is left, which apps and AI models are using it, and what you could clear, and who is using each network port. Free and open source.">
   <meta property="og:title" content="Traybelt">
   <meta property="og:description" content="A free, open source tool belt for developers that lives in your system tray.">
   <link rel="icon" href="images/icon.svg" type="image/svg+xml">
@@ -14,7 +14,7 @@
 <body>
   <header>
     <a class="brand" href="#top"><img src="images/icon.svg" alt="" width="36" height="36">Traybelt</a>
-    <nav><a href="#memory">Memory</a><a href="#disk">Disk</a><a href="#install">Install</a><a href="https://github.com/basavarajpujar/traybelt">GitHub</a></nav>
+    <nav><a href="#memory">Memory</a><a href="#disk">Disk</a><a href="#ports">Ports</a><a href="#install">Install</a><a href="https://github.com/basavarajpujar/traybelt">GitHub</a></nav>
   </header>
 
   <main id="top">
@@ -43,13 +43,22 @@
         <source srcset="images/disk-dark.png" media="(prefers-color-scheme: dark)">
         <img src="images/disk-light.png" width="940" height="640" loading="lazy" alt="Traybelt's Disk cleanup page: caches and project build folders with sizes, in-use labels and buttons that copy a command.">
       </picture>
+    </section>
+
+    <section id="ports">
+      <h2>Who's on port 3000?</h2>
+      <p>Type a port number to see which app has it and which project it came from. Traybelt also shows which ports other devices on your network could connect to, and gives you the command to stop an app that's in the way.</p>
+      <picture>
+        <source srcset="images/ports-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="images/ports-light.png" width="940" height="640" loading="lazy" alt="Traybelt's Network ports page: a search box and a list of ports with the app using each one, whether other devices can connect, and buttons that copy a stop command.">
+      </picture>
       <p class="quiet">Screenshots show example data.</p>
     </section>
 
     <section>
       <h2>It only looks</h2>
       <dl>
-        <div><dt>Nothing is deleted</dt><dd>Traybelt has no delete button. Cleanup commands are text for you to copy.</dd></div>
+        <div><dt>Nothing is changed</dt><dd>Traybelt never deletes a file or stops an app itself. It gives you commands to copy.</dd></div>
         <div><dt>Nothing is sent</dt><dd>There's no account and no tracking. What it finds stays on your computer.</dd></div>
         <div><dt>Nothing is hidden</dt><dd>The code is open source under the MIT license.</dd></div>
       </dl>
@@ -73,7 +82,7 @@
         <tr><th scope="row">Windows</th><td>Planned</td></tr>
       </table>
       <p>VRAM figures need an NVIDIA graphics card for now.</p>
-      <p>Memory and disk cleanup are the first two utilities. Each one is a separate module, so there's room on the belt. <a href="https://github.com/basavarajpujar/traybelt/issues">Suggest the next one</a>.</p>
+      <p>Memory, disk cleanup and network ports are the first three utilities. Each one is a separate module, so there's room on the belt. <a href="https://github.com/basavarajpujar/traybelt/issues">Suggest the next one</a>.</p>
     </section>
   </main>
 
