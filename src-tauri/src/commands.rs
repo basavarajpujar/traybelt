@@ -1,7 +1,6 @@
 //! What the window may ask for. `async` keeps slow work off the interface thread.
 
 use tauri::AppHandle;
-use tauri_plugin_clipboard_manager::ClipboardExt;
 use traybelt_core::{disk::DiskReport, memory::MemoryReport};
 
 #[tauri::command(async)]
@@ -14,9 +13,9 @@ pub fn disk() -> DiskReport {
     traybelt_core::disk::report()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
-    app.clipboard().write_text(text).map_err(|e| e.to_string())
+    crate::window::copy(&app, &text)
 }
 
 #[tauri::command(async)]

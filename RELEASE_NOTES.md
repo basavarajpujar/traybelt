@@ -1,10 +1,14 @@
-The first release of Traybelt, for Linux on 64-bit Intel and AMD computers.
+Traybelt now gives back the memory its window used. After you close the window, it drops to what it used when it started: about 50 MB in our test, down from about 190 MB. While the window is open, it uses about 20 MB more than before.
+
+To update, install the new package the same way as the first one, then quit Traybelt from its tray menu and open it again.
+
+**What Traybelt does**
 
 - See how much RAM, VRAM, swap and disk space is left from your system tray.
 - See which apps and AI models are using memory.
 - Find what you could clear, and copy the command to do it. Traybelt never deletes anything itself.
 
-**Which file do I need?**
+**Which file do I need?** For Linux on 64-bit Intel and AMD computers.
 
 | System | File |
 |---|---|

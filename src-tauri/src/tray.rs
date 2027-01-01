@@ -1,6 +1,6 @@
 //! Tray icon: live figures, and a way into each utility.
 
-use crate::show;
+use crate::launcher::show;
 use std::time::Duration;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};

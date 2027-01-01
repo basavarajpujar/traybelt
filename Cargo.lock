@@ -4043,9 +4043,9 @@ dependencies = [
 
 [[package]]
 name = "traybelt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
- "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
@@ -4057,7 +4057,7 @@ dependencies = [
 
 [[package]]
 name = "traybelt-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs 6.0.0",
  "libc",
