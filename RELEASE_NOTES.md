@@ -1,6 +1,13 @@
-Traybelt now gives back the memory its window used. After you close the window, it drops to what it used when it started: about 50 MB in our test, down from about 190 MB. While the window is open, it uses about 20 MB more than before.
+New: a **Network ports** page.
 
-To update, install the new package the same way as the first one, then quit Traybelt from its tray menu and open it again.
+- See which app is using each port, and which project it belongs to when Traybelt can tell.
+- Type a port number or an app's name to find it.
+- See which ports other devices could connect to, unless a firewall stops them.
+- Copy the command that stops an app. Traybelt never stops one itself.
+
+Linux hides who owns ports used by the system or other users, so those show as "Hidden app".
+
+To update, install the new package the same way as before, then quit Traybelt from its tray menu and open it again.
 
 **What Traybelt does**
 

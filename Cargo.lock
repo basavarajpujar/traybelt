@@ -1964,6 +1964,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "listeners"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "504c4ecfa20498c07ae4ff19b632d212e1fdcef83195b8e9eb2552306c42205f"
+dependencies = [
+ "byteorder",
+ "cc",
+ "libc",
+ "rustix",
+ "windows",
+]
+
+[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4043,7 +4056,7 @@ dependencies = [
 
 [[package]]
 name = "traybelt"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "tauri",
@@ -4057,10 +4070,11 @@ dependencies = [
 
 [[package]]
 name = "traybelt-core"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "dirs 6.0.0",
  "libc",
+ "listeners",
  "nvml-wrapper",
  "rayon",
  "regex-lite",

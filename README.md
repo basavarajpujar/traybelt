@@ -9,9 +9,10 @@ A tool belt for developers that lives in your system tray. Free and open source.
 ## Utilities
 
 - **Memory:** how much RAM, VRAM and swap is left, and which apps and AI models are using it. VRAM needs an NVIDIA graphics card.
+- **Network ports:** which app is using each port, which project it belongs to, and whether other devices could connect.
 - **Disk cleanup:** how much space is left, what you could clear, and how much each item would really free.
 
-Traybelt only looks. It never deletes anything: you copy a command and run it yourself. It sends nothing over the network.
+Traybelt only looks. It never deletes or stops anything: you copy a command and run it yourself. It sends nothing over the network.
 
 ## Install
 

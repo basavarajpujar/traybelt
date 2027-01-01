@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Traybelt",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "identifier": "io.github.basavarajpujar.traybelt",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -19,7 +19,7 @@
     "category": "Utility",
     "license": "MIT",
     "shortDescription": "A tool belt for developers in your system tray",
-    "longDescription": "See how much RAM, VRAM and disk space is left, which apps and AI models are using it, and what you could clear. Traybelt never deletes anything itself.",
+    "longDescription": "See how much RAM, VRAM and disk space is left, which apps and AI models are using it, what you could clear, and which app is using each network port. Traybelt never deletes or stops anything itself.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
   }
 }

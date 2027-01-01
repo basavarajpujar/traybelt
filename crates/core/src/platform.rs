@@ -1,9 +1,25 @@
 //! Everything that differs between Linux, macOS and Windows.
 
+use crate::ports::{Protocol, Socket};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// True when we can see which files programs have open, not just where they run.
 pub const SEES_OPEN_FILES: bool = cfg!(target_os = "linux");
+
+/// True when ports are listed even if the program behind them is hidden from us.
+pub const LISTS_HIDDEN_PORTS: bool = cfg!(target_os = "linux");
+
+/// A command that asks programs to stop, for the person to copy. Never run by Traybelt.
+pub fn stop_command(pids: &BTreeSet<u32>) -> String {
+    let (start, each) = if cfg!(windows) {
+        ("taskkill", " /PID ")
+    } else {
+        ("kill", " ")
+    };
+    pids.iter()
+        .fold(start.to_string(), |text, pid| format!("{text}{each}{pid}"))
+}
 
 /// A shell command that deletes `path`, for the person to copy. Never run by Traybelt.
 pub fn delete_command(path: &Path) -> String {
@@ -31,7 +47,9 @@ pub fn quote(text: &str) -> String {
 #[cfg(target_os = "linux")]
 mod imp {
     use super::*;
+    use std::collections::HashMap;
     use std::fs;
+    use std::net::{IpAddr, SocketAddr};
 
     fn kb_field(text: &str, name: &str) -> Option<u64> {
         let line = text
@@ -81,11 +99,134 @@ mod imp {
         }
         out
     }
+
+    /// Processes by the sockets they hold.
+    fn socket_owners() -> HashMap<u64, Vec<u32>> {
+        let mut owners: HashMap<u64, Vec<u32>> = HashMap::new();
+        for entry in fs::read_dir("/proc").into_iter().flatten().flatten() {
+            let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
+                continue;
+            };
+            let files = fs::read_dir(entry.path().join("fd"));
+            for file in files.into_iter().flatten().flatten() {
+                let Ok(target) = fs::read_link(file.path()) else {
+                    continue;
+                };
+                let target = target.to_string_lossy();
+                let inode = target
+                    .strip_prefix("socket:[")
+                    .and_then(|t| t.strip_suffix(']'));
+                if let Some(inode) = inode.and_then(|i| i.parse().ok()) {
+                    let pids = owners.entry(inode).or_default();
+                    if !pids.contains(&pid) {
+                        pids.push(pid);
+                    }
+                }
+            }
+        }
+        owners
+    }
+
+    /// "0100007F:0BB8": 32-bit words in the computer's own byte order, then the port.
+    fn address(text: &str) -> Option<SocketAddr> {
+        let (ip, port) = text.split_once(':')?;
+        let mut bytes = Vec::new();
+        for i in (0..ip.len()).step_by(8) {
+            let word = u32::from_str_radix(ip.get(i..i + 8)?, 16).ok()?;
+            bytes.extend(word.to_ne_bytes());
+        }
+        let ip: IpAddr = match bytes.len() {
+            4 => <[u8; 4]>::try_from(bytes).ok()?.into(),
+            16 => <[u8; 16]>::try_from(bytes).ok()?.into(),
+            _ => return None,
+        };
+        Some(SocketAddr::new(ip, u16::from_str_radix(port, 16).ok()?))
+    }
+
+    /// Sockets waiting for connections in one of the kernel's tables, with their inode.
+    fn waiting(table: &str, protocol: Protocol) -> Vec<(SocketAddr, u64)> {
+        // TCP "listening", or UDP not tied to one remote address.
+        let state = match protocol {
+            Protocol::Tcp => "0A",
+            Protocol::Udp => "07",
+        };
+        let parse = |line: &str| {
+            let columns: Vec<&str> = line.split_whitespace().collect();
+            (columns.get(3) == Some(&state)).then_some(())?;
+            Some((address(columns[1])?, columns.get(9)?.parse().ok()?))
+        };
+        table.lines().skip(1).filter_map(parse).collect()
+    }
+
+    pub fn sockets() -> Result<Vec<Socket>, String> {
+        let owners = socket_owners();
+        let mut out = Vec::new();
+        for (name, protocol, needed) in [
+            ("tcp", Protocol::Tcp, true),
+            ("udp", Protocol::Udp, true),
+            // Missing when IPv6 is turned off.
+            ("tcp6", Protocol::Tcp, false),
+            ("udp6", Protocol::Udp, false),
+        ] {
+            let table = match fs::read_to_string(format!("/proc/net/{name}")) {
+                Ok(table) => table,
+                Err(error) if needed => return Err(error.to_string()),
+                Err(_) => continue,
+            };
+            for (address, inode) in waiting(&table, protocol) {
+                out.push(Socket {
+                    protocol,
+                    address,
+                    pids: owners.get(&inode).cloned().unwrap_or_default(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    #[cfg(all(test, target_endian = "little"))]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn reads_kernel_tables() {
+            let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:0BB8 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 777 1
+   1: 0100007F:0BB8 0100007F:9999 01 00000000:00000000 00:00000000 00000000  1001        0 778 1
+   2: 00000000000000000000000001000000:1F90 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 779 1";
+            let found = waiting(table, Protocol::Tcp);
+            assert_eq!(
+                found,
+                [
+                    ("127.0.0.1:3000".parse().unwrap(), 777),
+                    ("[::1]:8080".parse().unwrap(), 779)
+                ]
+            );
+        }
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
 mod imp {
     use super::*;
+
+    pub fn sockets() -> Result<Vec<Socket>, String> {
+        let found = listeners::get_all().map_err(|e| e.to_string())?;
+        Ok(found
+            .into_iter()
+            .filter(|l| {
+                l.protocol == listeners::Protocol::UDP || l.state == listeners::SocketState::Listen
+            })
+            .map(|l| Socket {
+                protocol: match l.protocol {
+                    listeners::Protocol::TCP => Protocol::Tcp,
+                    listeners::Protocol::UDP => Protocol::Udp,
+                },
+                address: l.socket,
+                pids: vec![l.process.pid],
+            })
+            .collect())
+    }
 
     pub fn process_ram(_pid: u32, resident: u64) -> (u64, bool) {
         (resident, true)

@@ -3,10 +3,10 @@
 use crate::ai::{self, OllamaModel};
 use crate::{gpu, platform, MIB};
 use regex_lite::Regex;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 static INTERPRETER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(node|nodejs|bun|deno|java|ruby|php|perl|pythonw?[\d.]*)(\.exe)?$").unwrap()
@@ -48,12 +48,7 @@ pub fn list(ollama: &[OllamaModel]) -> Vec<Process> {
         if p.memory() == 0 && gpu.vram == 0 {
             continue; // kernel thread
         }
-        let args: Vec<String> = p
-            .cmd()
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .filter(|a| !a.is_empty())
-            .collect();
+        let args = arguments(p);
         let app = label(p.exe(), &args, &p.name().to_string_lossy(), p.cwd());
         let (ram, estimated) = platform::process_ram(pid, p.memory());
         let runtime = gpu.compute || ai::is_runtime(&app);
@@ -82,6 +77,37 @@ pub fn list(ollama: &[OllamaModel]) -> Vec<Process> {
         });
     }
     out
+}
+
+/// Just the names of some processes; much quicker than `list`.
+pub fn names(pids: &BTreeSet<u32>) -> HashMap<u32, String> {
+    let Ok(mut system) = System::new() else {
+        return HashMap::new();
+    };
+    let pids: Vec<Pid> = pids.iter().map(|p| Pid::from_u32(*p)).collect();
+    let what = ProcessRefreshKind::nothing()
+        .without_tasks()
+        .with_cmd(UpdateKind::Always)
+        .with_exe(UpdateKind::Always)
+        .with_cwd(UpdateKind::Always);
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, what);
+    system
+        .processes()
+        .iter()
+        .map(|(pid, p)| {
+            let args = arguments(p);
+            let name = label(p.exe(), &args, &p.name().to_string_lossy(), p.cwd());
+            (pid.as_u32(), name)
+        })
+        .collect()
+}
+
+fn arguments(p: &sysinfo::Process) -> Vec<String> {
+    p.cmd()
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .filter(|a| !a.is_empty())
+        .collect()
 }
 
 /// Every path running programs use, plus all parent folders.

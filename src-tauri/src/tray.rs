@@ -10,7 +10,11 @@ use traybelt_core::{disk, human, memory};
 
 const REFRESH: Duration = Duration::from_secs(5);
 /// (id, title) of each utility in the menu; ids match `ui/src/tools`.
-const TOOLS: [(&str, &str); 2] = [("memory", "Memory"), ("disk", "Disk cleanup")];
+const TOOLS: [(&str, &str); 3] = [
+    ("memory", "Memory"),
+    ("disk", "Disk cleanup"),
+    ("ports", "Network ports"),
+];
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let figure = || MenuItem::new(app, "…", false, None::<&str>);

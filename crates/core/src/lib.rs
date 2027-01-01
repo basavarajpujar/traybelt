@@ -8,6 +8,7 @@ pub mod disk;
 pub mod gpu;
 pub mod memory;
 pub mod platform;
+pub mod ports;
 pub mod process;
 
 pub const MIB: u64 = 1024 * 1024;

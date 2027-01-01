@@ -1,5 +1,5 @@
 import { copyText, disk, showInFolder, type Candidate, type DiskReport, type Group } from "../backend";
-import { el, gauge, human, sum, toast } from "../dom";
+import { act, el, gauge, human, sum } from "../dom";
 import type { Tool } from "../tool";
 
 const GROUPS: [Group, string, string][] = [
@@ -14,15 +14,6 @@ const date = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(un
 // Kept while the window is open, so switching utilities doesn't scan again.
 let last: DiskReport | null = null;
 let running: Promise<DiskReport> | null = null;
-
-async function act(action: Promise<void>, done: string, failed: string) {
-  try {
-    await action;
-    if (done) toast(done);
-  } catch (error) {
-    toast(`${failed}: ${error}`);
-  }
-}
 
 function row(c: Candidate): HTMLElement {
   const notes = [c.note, c.changed ? `${c.group === "model" ? "Downloaded" : "Changed"} ${date(c.changed)}` : ""].filter(Boolean).join(". ");

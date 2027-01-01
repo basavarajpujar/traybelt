@@ -29,6 +29,7 @@ pub fn run(tool: &str) {
         .invoke_handler(tauri::generate_handler![
             commands::memory,
             commands::disk,
+            commands::ports,
             commands::copy_text,
             commands::show_in_folder
         ])

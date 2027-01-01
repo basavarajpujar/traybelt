@@ -24,6 +24,12 @@ export interface DiskReport {
 
 const native = "__TAURI_INTERNALS__" in window;
 
+export interface Port {
+  port: number; protocol: "TCP" | "UDP"; app: string | null; pids: number[]; addresses: string[];
+  reachable: boolean; usual: string | null; command: string | null;
+}
+export interface PortsReport { ports: Port[]; lists_hidden: boolean }
+
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   // `npm run dev` in a normal browser shows made-up data, for working on the interface.
   if (import.meta.env.DEV && !native) {
@@ -40,5 +46,6 @@ export function onOpenTool(open: (id: string) => void) {
 
 export const memory = () => call<MemoryReport>("memory");
 export const disk = () => call<DiskReport>("disk");
+export const ports = () => call<PortsReport>("ports");
 export const copyText = (text: string) => call<void>("copy_text", { text });
 export const showInFolder = (path: string) => call<void>("show_in_folder", { path });

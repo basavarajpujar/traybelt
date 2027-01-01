@@ -58,3 +58,13 @@ export function toast(text: string) {
   clearTimeout(timer);
   timer = window.setTimeout(() => box.classList.remove("show"), 3500);
 }
+
+/** Run an action from a button and say how it went. */
+export async function act(action: Promise<void>, done: string, failed: string) {
+  try {
+    await action;
+    if (done) toast(done);
+  } catch (error) {
+    toast(`${failed}: ${error}`);
+  }
+}

@@ -1,7 +1,7 @@
 // Fictional data for working on the interface in a browser, and for the website's screenshots.
 // Round numbers and example names only: never paste in readings from a real computer.
 // Not part of release builds.
-import type { DiskReport, MemoryReport } from "./backend";
+import type { DiskReport, MemoryReport, Port, PortsReport } from "./backend";
 
 const G = 2 ** 30;
 const app = (name: string, ram: number, vram = 0, swap = 0, processes = 1, estimated = false) =>
@@ -43,7 +43,21 @@ const disk: DiskReport = {
   ],
 };
 
+const port = (port: number, app: string | null, reachable: boolean, protocol: Port["protocol"] = "TCP", usual: string | null = null): Port => ({
+  port, protocol, app, reachable, usual, pids: app ? [10000 + port] : [], command: app ? `kill ${10000 + port}` : null,
+  addresses: [reachable ? "0.0.0.0" : "127.0.0.1"],
+});
+const ports: PortsReport = {
+  lists_hidden: true,
+  ports: [
+    port(22, null, true, "TCP", "SSH"), port(631, null, false, "TCP", "printing"),
+    port(3000, "node dev-server (example-shop)", true), port(3001, "node dev-server (example-blog)", false),
+    port(5353, "browser", true, "UDP"), port(5432, "database", false), port(8000, "python3 manage.py (example-api)", false),
+    port(8080, "model-server", true),
+  ],
+};
+
 export async function sample(command: string): Promise<unknown> {
   if (command === "disk") await new Promise((r) => setTimeout(r, 700));
-  return command === "memory" ? memory : command === "disk" ? disk : undefined;
+  return command === "memory" ? memory : command === "disk" ? disk : command === "ports" ? ports : undefined;
 }
