@@ -82,7 +82,7 @@ cargo test             # test the measurements
 
 ## Website
 
-`website/` is a plain static site. Open `website/index.html` to view it.
+https://basavarajpujar.github.io/traybelt/ is the plain static site in `website/`. Open `website/index.html` to view it locally. Changes on `main` are published automatically.
 
 ## License
 
