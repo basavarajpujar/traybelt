@@ -1,6 +1,7 @@
 //! Tray icon: live figures, and a way into each utility.
 
-use crate::launcher::show;
+use crate::{launcher::show, updates};
+use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -27,6 +28,14 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         app.autolaunch().is_enabled().unwrap_or(false),
         None::<&str>,
     )?;
+    let check = CheckMenuItem::with_id(
+        app,
+        "updates",
+        "Check for updates",
+        true,
+        updates::enabled(app),
+        None::<&str>,
+    )?;
     let menu = Menu::with_items(
         app,
         &[&ram, &vram, &space, &PredefinedMenuItem::separator(app)?],
@@ -43,9 +52,11 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     menu.append_items(&[
         &PredefinedMenuItem::separator(app)?,
         &login,
+        &check,
         &MenuItem::with_id(app, "quit", "Quit Traybelt", true, None::<&str>)?,
     ])?;
 
+    let (check_now, asked) = mpsc::channel();
     let toggle = login.clone();
     let tray = TrayIconBuilder::with_id("main")
         .icon(tauri::image::Image::from_bytes(include_bytes!(
@@ -68,6 +79,24 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 }
                 let _ = toggle.set_checked(auto.is_enabled().unwrap_or(false));
             }
+            "updates" => {
+                let on = !updates::enabled(app);
+                match updates::set_enabled(app, on) {
+                    Ok(()) if on => {
+                        let _ = check_now.send(());
+                    }
+                    Ok(()) => {}
+                    Err(error) => {
+                        eprintln!("traybelt: could not change update checks: {error}");
+                    }
+                }
+                let _ = check.set_checked(updates::enabled(app));
+            }
+            "update" => {
+                if let Err(error) = tauri_plugin_opener::open_url(updates::LATEST, None::<&str>) {
+                    eprintln!("traybelt: could not open the download page: {error}");
+                }
+            }
             id => {
                 if let Some(tool) = id.strip_prefix("open:") {
                     show(app, tool);
@@ -88,6 +117,26 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+
+    // Added to the top of the menu once there is something to say.
+    let notice: Mutex<Option<MenuItem<Wry>>> = Mutex::new(None);
+    let handle = app.clone();
+    updates::watch(app.clone(), asked, move |version| {
+        let text = format!("Get Traybelt {version}…");
+        let Ok(mut notice) = notice.lock() else {
+            return;
+        };
+        if let Some(item) = &*notice {
+            let _ = item.set_text(text);
+            return;
+        }
+        let added = MenuItem::with_id(&handle, "update", text, true, None::<&str>)
+            .and_then(|item| menu.insert(&item, 0).map(|()| item));
+        match added {
+            Ok(item) => *notice = Some(item),
+            Err(error) => eprintln!("traybelt: could not show the update: {error}"),
+        }
+    });
 
     std::thread::spawn(move || loop {
         let text = figures();

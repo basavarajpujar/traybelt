@@ -8,6 +8,7 @@
 mod commands;
 mod launcher;
 mod tray;
+mod updates;
 mod window;
 
 use tauri::RunEvent;

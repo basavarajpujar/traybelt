@@ -12,7 +12,9 @@ A tool belt for developers that lives in your system tray. Free and open source.
 - **Network ports:** which app is using each port, which project it belongs to, and whether other devices could connect.
 - **Disk cleanup:** how much space is left, what you could clear, and how much each item would really free.
 
-Traybelt only looks. It never deletes or stops anything: you copy a command and run it yourself. It sends nothing over the network.
+Traybelt only looks. It never deletes or stops anything: you copy a command and run it yourself. What it finds stays on your computer.
+
+About once a day, Traybelt asks GitHub for the latest version number, and adds "Get Traybelt" to its tray menu if there's a newer one. It sends nothing about you or your computer, though GitHub sees your internet address, as with any website. It never downloads or installs anything. To turn this off, untick "Check for updates" in the tray menu.
 
 ## Install
 

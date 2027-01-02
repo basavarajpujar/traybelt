@@ -1,11 +1,8 @@
-New: a **Network ports** page.
+New: Traybelt tells you when there's a newer version.
 
-- See which app is using each port, and which project it belongs to when Traybelt can tell.
-- Type a port number or an app's name to find it.
-- See which ports other devices could connect to, unless a firewall stops them.
-- Copy the command that stops an app. Traybelt never stops one itself.
-
-Linux hides who owns ports used by the system or other users, so those show as "Hidden app".
+- "Get Traybelt" appears at the top of the tray menu, and opens the download page. Traybelt never downloads or installs anything itself.
+- To do this, it asks GitHub for the latest version number about once a day. It sends nothing about you or your computer, though GitHub sees your internet address, as with any website.
+- To turn it off, untick "Check for updates" in the tray menu.
 
 To update, install the new package the same way as before, then quit Traybelt from its tray menu and open it again.
 
@@ -13,6 +10,7 @@ To update, install the new package the same way as before, then quit Traybelt fr
 
 - See how much RAM, VRAM, swap and disk space is left from your system tray.
 - See which apps and AI models are using memory.
+- See which app is using each network port, and whether other devices could connect.
 - Find what you could clear, and copy the command to do it. Traybelt never deletes anything itself.
 
 **Which file do I need?** For Linux on 64-bit Intel and AMD computers.
@@ -29,4 +27,4 @@ To update, install the new package the same way as before, then quit Traybelt fr
 
 - VRAM needs an NVIDIA graphics card.
 - GNOME outside Ubuntu needs the AppIndicator extension to show tray icons.
-- There are no automatic updates yet.
+- Updates don't install themselves.
