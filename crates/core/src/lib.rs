@@ -4,8 +4,10 @@
 //! returned as text for the person to run. Operating-system differences live in `platform`.
 
 pub mod ai;
+pub mod battery;
 mod command;
 pub mod containers;
+pub mod cpu;
 pub mod disk;
 pub mod git;
 pub mod gpu;
@@ -13,6 +15,7 @@ pub mod memory;
 pub mod platform;
 pub mod ports;
 pub mod process;
+pub mod sensors;
 pub mod servers;
 
 pub const MIB: u64 = 1024 * 1024;

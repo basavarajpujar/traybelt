@@ -30,6 +30,18 @@ export interface Port {
 }
 export interface PortsReport { ports: Port[]; lists_hidden: boolean }
 
+export interface BusyApp { name: string; cpu: number; threads: number; gpu: number; seconds: number; processes: number }
+export interface Part { kind: "processor" | "graphics" | "drive" | "memory"; name: string | null; celsius: number; limit: number | null; slowed: boolean }
+export interface Battery {
+  percent: number; state: "charging" | "discharging" | "idle"; watts: number | null; seconds: number | null;
+  health: number | null; cycles: number | null;
+}
+export interface CpuReport {
+  name: string; threads: number; busy: number; gpus: { name: string; busy: number; watts: number | null }[]; apps: BusyApp[];
+  parts: Part[]; fans: { name: string; rpm: number | null; percent: number | null }[]; slowed_seconds: number | null;
+  batteries: Battery[] | null;
+}
+
 export interface Server {
   kind: "dev" | "service"; name: string; project: string | null; folder: string | null; ports: number[];
   seconds: number; ram: number; swap: number; estimated: boolean; processes: number;
@@ -63,6 +75,7 @@ export function onOpenTool(open: (id: string) => void) {
 }
 
 export const memory = () => call<MemoryReport>("memory");
+export const cpu = () => call<CpuReport>("cpu");
 export const disk = () => call<DiskReport>("disk");
 export const ports = () => call<PortsReport>("ports");
 export const servers = () => call<Server[]>("servers");

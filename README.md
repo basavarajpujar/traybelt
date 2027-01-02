@@ -9,6 +9,7 @@ A tool belt for developers that lives in your system tray. Free and open source.
 ## Utilities
 
 - **Memory:** how much RAM, VRAM and swap is left, and which apps and AI models are using it. VRAM needs an NVIDIA graphics card.
+- **CPU, heat & battery:** which apps keep the processor and graphics card busy, how close each part is to its heat limit, whether heat is slowing the computer down, and how long the battery will last. Graphics card use needs an NVIDIA card.
 - **Network ports:** which app is using each port, which project it belongs to, and whether other devices could connect.
 - **Dev servers:** the servers, databases and Docker or Podman containers you left running, with their memory, ports, project and how long they've been up.
 - **Git projects:** which of your projects have uncommitted changes, unpushed commits or stashes, so that work exists only on this computer.
@@ -71,7 +72,7 @@ cargo test             # test the measurements
 ## Add a utility
 
 1. Put the measuring code in `crates/core/src`. Anything specific to one operating system goes in `platform.rs`.
-2. Add a command in `src-tauri/src/commands.rs`, list it in `main.rs`, and add its types to `ui/src/backend.ts`.
+2. Add a command in `src-tauri/src/commands.rs`, list it in `window.rs`, and add its types to `ui/src/backend.ts`.
 3. Add a page in `ui/src/tools`. It appears in the sidebar by itself. `ui/src/tool.ts` describes what it must provide.
 4. To put it in the tray menu, add it to `TOOLS` in `src-tauri/src/tray.rs`.
 

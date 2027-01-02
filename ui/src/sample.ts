@@ -1,7 +1,7 @@
 // Fictional data for working on the interface in a browser, and for the website's screenshots.
 // Round numbers and example names only: never paste in readings from a real computer.
 // Not part of release builds.
-import type { DiskReport, MemoryReport, Port, PortsReport, Server, ContainersReport, GitReport, Repo } from "./backend";
+import type { CpuReport, BusyApp, DiskReport, MemoryReport, Port, PortsReport, Server, ContainersReport, GitReport, Repo } from "./backend";
 
 const G = 2 ** 30;
 const app = (name: string, ram: number, vram = 0, swap = 0, processes = 1, estimated = false) =>
@@ -21,6 +21,25 @@ const memory: MemoryReport = {
     ...Array.from({ length: 10 }, (_, i) => app(`example-helper-${i + 1}`, 0.125)),
   ],
   models: [{ names: ["example-model:7b"], app: "model-server", pid: 12345, ram: 4 * G, vram: 8 * G }],
+};
+
+const busy = (name: string, cpu: number, gpu = 0, hours = 1, processes = 1): BusyApp =>
+  ({ name, cpu, gpu, threads: (cpu / 100) * 16, seconds: hours * 3600, processes });
+const cpu: CpuReport = {
+  name: "Example processor", threads: 16, busy: 60,
+  gpus: [{ name: "Example GPU", busy: 40, watts: 50 }],
+  apps: [
+    busy("build-tool (example-app)", 25, 0, 2, 8), busy("browser", 10, 10, 5, 12), busy("python3 train.py (example-project)", 6.25, 25, 20),
+    busy("node dev-server (example-shop)", 6, 0, 70), busy("code-editor", 4, 2, 3, 8), busy("desktop-shell", 2, 3, 1), busy("chat-app", 1, 0, 0.5, 3),
+  ],
+  parts: [
+    { kind: "processor", name: null, celsius: 92, limit: 100, slowed: false },
+    { kind: "graphics", name: "Example GPU", celsius: 65, limit: 95, slowed: false },
+    { kind: "drive", name: "Example SSD", celsius: 45, limit: 85, slowed: false },
+  ],
+  fans: [{ name: "cpu fan", rpm: 4000, percent: null }, { name: "Example GPU", rpm: null, percent: 50 }],
+  slowed_seconds: 0,
+  batteries: [{ percent: 60, state: "discharging", watts: 30, seconds: 4500, health: 85, cycles: 250 }],
 };
 
 const item = (group: DiskReport["candidates"][number]["group"], name: string, gb: number, note = "", command: string | null = null, in_use = false) =>
@@ -93,5 +112,5 @@ const git: GitReport = {
 
 export async function sample(command: string): Promise<unknown> {
   if (command === "disk") await new Promise((r) => setTimeout(r, 700));
-  return command === "memory" ? memory : command === "disk" ? disk : command === "ports" ? ports : command === "servers" ? servers : command === "containers" ? containers : command === "git" ? git : undefined;
+  return command === "memory" ? memory : command === "cpu" ? cpu : command === "disk" ? disk : command === "ports" ? ports : command === "servers" ? servers : command === "containers" ? containers : command === "git" ? git : undefined;
 }

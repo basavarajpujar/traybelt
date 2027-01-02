@@ -10,9 +10,10 @@ use tauri_plugin_autostart::ManagerExt;
 use traybelt_core::{disk, human, memory};
 
 const REFRESH: Duration = Duration::from_secs(5);
-/// (id, title) of each utility in the menu; ids match `ui/src/tools`.
-const TOOLS: [(&str, &str); 5] = [
+/// (id, title) of each utility in the menu; ids match `ui/src/tools`. Menus show "&&" as "&".
+const TOOLS: [(&str, &str); 6] = [
     ("memory", "Memory"),
+    ("cpu", "CPU, heat && battery"),
     ("disk", "Disk cleanup"),
     ("ports", "Network ports"),
     ("servers", "Dev servers"),

@@ -28,6 +28,7 @@ pub fn run(tool: &str) {
         .manage(Answers(Mutex::new(answers)))
         .invoke_handler(tauri::generate_handler![
             commands::memory,
+            commands::cpu,
             commands::disk,
             commands::ports,
             commands::servers,

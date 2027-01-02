@@ -1,10 +1,10 @@
-New: a **Git projects** page that shows which projects have work that's only on this computer.
+New: a **CPU, heat & battery** page that shows what's making your fan spin or draining your battery.
 
-- See uncommitted changes, unpushed commits on any branch, and stashes, including in worktrees and submodules.
-- Copy a command that shows the details, or open the folder.
-- Traybelt only reads your projects and never contacts a Git server, so "unpushed" is as of your last fetch or push. Files that Git ignores aren't counted.
+- See which apps keep the processor and graphics card busy, and how much processor time each has used, so a program that's been stuck for days stands out.
+- See how close the processor, graphics card and drives are to their heat limits, and whether heat is slowing your computer down.
+- On a laptop, see the power in use, the time left at that rate, and the battery's health.
 
-Fixed: on the Network ports page, the command to stop a server run by systemd is now a `systemctl` command, because systemd may restart a server that's only killed.
+What's shown depends on what your computer shares. Many desktop motherboards don't share fan speeds, and only Intel processors say when heat slows them down.
 
 To update, install the new package the same way as before, then quit Traybelt from its tray menu and open it again.
 
@@ -12,6 +12,7 @@ To update, install the new package the same way as before, then quit Traybelt fr
 
 - See how much RAM, VRAM, swap and disk space is left from your system tray.
 - See which apps and AI models are using memory.
+- See which apps keep your computer busy, how hot it is, and how long the battery will last.
 - See which app is using each network port, and whether other devices could connect.
 - See which dev servers, databases and containers are running.
 - See which Git projects have work that isn't pushed.
@@ -29,6 +30,6 @@ To update, install the new package the same way as before, then quit Traybelt fr
 
 **Good to know**
 
-- VRAM needs an NVIDIA graphics card.
+- VRAM and graphics card use need an NVIDIA graphics card.
 - GNOME outside Ubuntu needs the AppIndicator extension to show tray icons.
 - Updates don't install themselves.
