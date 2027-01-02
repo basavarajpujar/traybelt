@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 /// How long the first reading watches for. Later ones cover the time since the last.
 const FIRST: Duration = Duration::from_millis(800);
@@ -56,6 +56,17 @@ struct Watch {
     system: System,
     at: Instant,
     slowed_ms: Option<u64>,
+    /// When each process started, and the processor time it had used, in milliseconds.
+    used: HashMap<Pid, (u64, u64)>,
+}
+
+/// What happened between two measurements.
+struct Step {
+    covered: Duration,
+    /// How much of that the processor spent slowed down, in milliseconds.
+    slowed_ms: u64,
+    /// Processor time each process used, in milliseconds.
+    used: HashMap<Pid, u64>,
 }
 
 impl Watch {
@@ -64,13 +75,14 @@ impl Watch {
             system: System::new().map_err(|e| e.to_string())?,
             at: Instant::now(),
             slowed_ms: None,
+            used: HashMap::new(),
         };
         watch.step();
         Ok(watch)
     }
 
-    /// Measure again. Returns the time covered and how much of it was spent slowed down.
-    fn step(&mut self) -> (Duration, u64) {
+    /// Measure again.
+    fn step(&mut self) -> Step {
         let what = ProcessRefreshKind::nothing()
             .without_tasks()
             .with_cpu()
@@ -84,14 +96,32 @@ impl Watch {
         let slowed = self.slowed_ms.zip(before).map_or(0, |(now, then)| {
             now.saturating_sub(then) // starts again at 0 after some kinds of sleep
         });
+        // The library's own figure needs a different number of readings on each system.
+        let processes = self.system.processes().iter();
+        let totals: HashMap<Pid, (u64, u64)> = processes
+            .map(|(pid, p)| (*pid, (p.start_time(), p.accumulated_cpu_time())))
+            .collect();
+        let used = totals
+            .iter()
+            .map(|(pid, (started, total))| {
+                // A new process, or a new one with an old number, used all of it since.
+                let before = self.used.get(pid).filter(|(at, _)| at == started);
+                (*pid, total.saturating_sub(before.map_or(0, |b| b.1)))
+            })
+            .collect();
+        self.used = totals;
         let now = Instant::now();
-        (now - std::mem::replace(&mut self.at, now), slowed)
+        Step {
+            covered: now - std::mem::replace(&mut self.at, now),
+            slowed_ms: slowed,
+            used,
+        }
     }
 }
 
 /// Programs the system kernel runs for itself, such as "kworker/3:1".
 fn in_kernel(p: &sysinfo::Process) -> bool {
-    let kernel = Some(sysinfo::Pid::from_u32(2));
+    let kernel = Some(Pid::from_u32(2));
     cfg!(target_os = "linux") && (Some(p.pid()) == kernel || p.parent() == kernel)
 }
 
@@ -106,10 +136,11 @@ pub fn report() -> Result<CpuReport, String> {
             watch
         }
     };
-    let (covered, slowed) = watch.step();
+    let step = watch.step();
+    let covered = step.covered.as_millis().max(1) as f32;
     let system = &watch.system;
     let threads = system.cpus().len().max(1);
-    let (cards, on_gpu) = gpu::activity(covered);
+    let (cards, on_gpu) = gpu::activity(step.covered);
 
     let mut apps: HashMap<String, App> = HashMap::new();
     for (pid, p) in system.processes() {
@@ -127,7 +158,7 @@ pub fn report() -> Result<CpuReport, String> {
             seconds: 0,
             processes: 0,
         });
-        app.threads += p.cpu_usage() / 100.0;
+        app.threads += *step.used.get(pid).unwrap_or(&0) as f32 / covered;
         app.gpu += on_gpu.get(&pid.as_u32()).unwrap_or(&0.0);
         app.seconds += p.accumulated_cpu_time() / 1000;
         app.processes += 1;
@@ -135,7 +166,7 @@ pub fn report() -> Result<CpuReport, String> {
     let mut apps: Vec<App> = apps
         .into_values()
         .map(|a| App {
-            cpu: a.threads / threads as f32 * 100.0,
+            cpu: (a.threads / threads as f32 * 100.0).min(100.0),
             ..a
         })
         .filter(|a| a.cpu >= 0.05 || a.gpu >= 0.5)
@@ -145,7 +176,7 @@ pub fn report() -> Result<CpuReport, String> {
     let (mut parts, mut fans) = sensors::read();
     for part in parts.iter_mut().filter(|p| p.kind == Kind::Processor) {
         // Ignore moments too short to notice.
-        part.slowed = slowed as f32 > covered.as_millis() as f32 * 0.1;
+        part.slowed = step.slowed_ms as f32 > covered * 0.1;
     }
     let mut gpus = vec![];
     for card in cards {
