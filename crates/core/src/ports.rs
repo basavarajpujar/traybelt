@@ -1,6 +1,6 @@
 //! Network ports that programs are waiting on, and who could reach them.
 
-use crate::{platform, process};
+use crate::{platform, process, servers};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, SocketAddr};
@@ -48,8 +48,16 @@ pub fn report() -> Result<PortsReport, String> {
     let sockets = platform::sockets()?;
     let pids: BTreeSet<u32> = sockets.iter().flat_map(|s| s.pids.clone()).collect();
     let names = process::names(&pids);
+    let stop = servers::stop_commands(&sockets);
+    let mut ports = group(sockets, |pid| names.get(&pid).cloned());
+    for port in &mut ports {
+        // For a server, stop what started it too, or it may come straight back.
+        if let Some(command) = port.pids.iter().find_map(|pid| stop.get(pid)) {
+            port.command = Some(command.clone());
+        }
+    }
     Ok(PortsReport {
-        ports: group(sockets, |pid| names.get(&pid).cloned()),
+        ports,
         lists_hidden: platform::LISTS_HIDDEN_PORTS,
     })
 }

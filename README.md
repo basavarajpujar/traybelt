@@ -11,6 +11,7 @@ A tool belt for developers that lives in your system tray. Free and open source.
 - **Memory:** how much RAM, VRAM and swap is left, and which apps and AI models are using it. VRAM needs an NVIDIA graphics card.
 - **Network ports:** which app is using each port, which project it belongs to, and whether other devices could connect.
 - **Dev servers:** the servers, databases and Docker or Podman containers you left running, with their memory, ports, project and how long they've been up.
+- **Git projects:** which of your projects have uncommitted changes, unpushed commits or stashes, so that work exists only on this computer.
 - **Disk cleanup:** how much space is left, what you could clear, and how much each item would really free.
 
 Traybelt only looks. It never deletes or stops anything: you copy a command and run it yourself. What it finds stays on your computer.

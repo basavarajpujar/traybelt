@@ -1,13 +1,13 @@
 //! Running containers, as Docker and Podman report them. Only asks; never changes anything.
 
+use crate::command;
 use rayon::prelude::*;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
-use std::io::Read;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
 
 /// Docker takes about two seconds to measure memory.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -44,7 +44,7 @@ pub struct ContainersReport {
 pub fn report() -> ContainersReport {
     let installed: Vec<(&'static str, PathBuf)> = ["docker", "podman"]
         .into_iter()
-        .filter_map(|name| Some((name, find(name)?)))
+        .filter_map(|name| Some((name, command::find(name)?)))
         .collect();
     let answers: Vec<_> = installed
         .par_iter()
@@ -74,17 +74,7 @@ pub fn report() -> ContainersReport {
     report
 }
 
-/// Apps started from a desktop often get a shorter search path than a terminal does.
-fn find(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let usual = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin"].map(PathBuf::from);
-    std::env::split_paths(&path)
-        .chain(usual)
-        .map(|folder| folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
-        .find(|file| file.is_file())
-}
-
-fn running(engine: &'static str, program: &PathBuf) -> Result<Vec<(String, Container)>, String> {
+fn running(engine: &'static str, program: &Path) -> Result<Vec<(String, Container)>, String> {
     if engine == "docker" {
         stays_here(program)?;
     }
@@ -104,7 +94,7 @@ fn running(engine: &'static str, program: &PathBuf) -> Result<Vec<(String, Conta
 }
 
 /// Docker can be set up to control another computer. Asking it would go online.
-fn stays_here(program: &PathBuf) -> Result<(), String> {
+fn stays_here(program: &Path) -> Result<(), String> {
     let host = match std::env::var("DOCKER_HOST") {
         Ok(host) if !host.is_empty() => host,
         _ => run(
@@ -189,49 +179,10 @@ fn size(text: &str) -> Option<u64> {
     Some((number * unit) as u64)
 }
 
-/// Run a command that only reads, and give up if it hangs.
-fn run(program: &PathBuf, args: &[&str]) -> Result<String, String> {
+fn run(program: &Path, args: &[&str]) -> Result<String, String> {
     let mut command = Command::new(program);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // no console window
-    }
-    let mut child = command.spawn().map_err(|e| e.to_string())?;
-    let (out, err) = (child.stdout.take(), child.stderr.take());
-    let collect = |pipe: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut bytes);
-            }
-            String::from_utf8_lossy(&bytes).into_owned()
-        })
-    };
-    let out = collect(out.map(|p| Box::new(p) as _));
-    let err = collect(err.map(|p| Box::new(p) as _));
-    let start = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            break status;
-        }
-        if start.elapsed() > PATIENCE {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("it didn't answer".into());
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    if status.success() {
-        return Ok(out.join().unwrap_or_default());
-    }
-    let err = err.join().unwrap_or_default();
-    Err(reason(&err))
+    command.args(args);
+    command::run(command, PATIENCE).map_err(|error| reason(&error))
 }
 
 /// The usual failures in plain words, otherwise the engine's own first line.

@@ -41,6 +41,13 @@ export interface Container {
 }
 export interface ContainersReport { engines: string[]; containers: Container[]; problems: { engine: string; reason: string }[] }
 
+export interface Repo {
+  name: string; path: string; worktree_of: string | null; submodule_of: string | null; branch: string | null;
+  changed: number; unpushed: number; branches: string[]; stashes: number; has_remote: boolean;
+  committed: number | null; problem: string | null; command: string;
+}
+export interface GitReport { installed: boolean; repos: Repo[] }
+
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   // `npm run dev` in a normal browser shows made-up data, for working on the interface.
   if (import.meta.env.DEV && !native) {
@@ -60,5 +67,6 @@ export const disk = () => call<DiskReport>("disk");
 export const ports = () => call<PortsReport>("ports");
 export const servers = () => call<Server[]>("servers");
 export const containers = () => call<ContainersReport>("containers");
+export const git = () => call<GitReport>("git");
 export const copyText = (text: string) => call<void>("copy_text", { text });
 export const showInFolder = (path: string) => call<void>("show_in_folder", { path });

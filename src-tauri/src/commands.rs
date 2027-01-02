@@ -1,7 +1,7 @@
 //! What the window may ask for. `async` keeps slow work off the interface thread.
 
 use tauri::AppHandle;
-use traybelt_core::{containers::ContainersReport, servers::Server};
+use traybelt_core::{containers::ContainersReport, git::GitReport, servers::Server};
 use traybelt_core::{disk::DiskReport, memory::MemoryReport, ports::PortsReport};
 
 #[tauri::command(async)]
@@ -27,6 +27,11 @@ pub fn servers() -> Result<Vec<Server>, String> {
 #[tauri::command(async)]
 pub fn containers() -> ContainersReport {
     traybelt_core::containers::report()
+}
+
+#[tauri::command(async)]
+pub fn git() -> GitReport {
+    traybelt_core::git::report()
 }
 
 #[tauri::command(async)]

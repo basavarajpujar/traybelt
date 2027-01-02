@@ -62,6 +62,7 @@ input[type="search"] { font: inherit; color: inherit; background: var(--panel); 
 .servers .size { width: 84px; }
 .servers .stop { width: 152px; }
 h1 + .quiet { margin-top: -8px; }
+.after { margin-top: 14px; }
 :focus-visible, thead button:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
 .toolbar p { margin: 0; }
@@ -85,6 +86,6 @@ details .rows { padding-left: 25px; }
   body { grid-template-columns: 128px 1fr; } main { padding: 18px 16px 32px; }
   .rows li { flex-wrap: wrap; } .what { flex-basis: 100%; } .num { width: 72px; }
   .servers .size, .servers .stop { width: auto; }
-  .ports .port { width: 76px; white-space: normal; } .ports .reach { width: 104px; } .ports .stop { width: 88px; } .ports .tag { white-space: normal; display: inline-block; } .toolbar p { white-space: nowrap; } .ports .stop button { white-space: normal; }
+  .ports .port { width: 76px; white-space: normal; } .ports .reach { width: 104px; } .ports .stop { width: 88px; } .ports .tag { white-space: normal; display: inline-block; } .toolbar input + p { white-space: nowrap; } .ports .stop button { white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }

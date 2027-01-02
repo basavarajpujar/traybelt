@@ -1,6 +1,6 @@
 //! Development servers and databases that are running: what they cost and how to stop them.
 
-use crate::ports::Protocol;
+use crate::ports::{Protocol, Socket};
 use crate::{platform, process};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -265,19 +265,48 @@ fn snapshot() -> Result<HashMap<u32, Proc>, String> {
         .collect())
 }
 
-pub fn report() -> Result<Vec<Server>, String> {
-    let all = snapshot()?;
-    let mut listening: HashMap<u32, BTreeSet<u16>> = HashMap::new();
-    for socket in platform::sockets()? {
-        if socket.protocol == Protocol::Tcp {
-            for pid in socket.pids {
-                listening
-                    .entry(pid)
-                    .or_default()
-                    .insert(socket.address.port());
-            }
+/// The command that stops each process listening on a port, for processes that are servers.
+pub(crate) fn stop_commands(sockets: &[Socket]) -> HashMap<u32, String> {
+    let Ok(all) = snapshot() else {
+        return HashMap::new();
+    };
+    let mut out = HashMap::new();
+    for g in group(&all, &listening(sockets)) {
+        let service = platform::service(g.root, &g.members);
+        if let Some(command) = stop_command(&g, &all[&g.main], service.as_ref()) {
+            out.extend(g.members.iter().map(|pid| (*pid, command.clone())));
         }
     }
+    out
+}
+
+fn stop_command(g: &Group, main: &Proc, service: Option<&platform::Service>) -> Option<String> {
+    match service {
+        Some(s) => Some(s.stop_command()),
+        // Without its program, it belongs to someone else and we can't stop it.
+        None => main
+            .exe
+            .is_some()
+            .then(|| platform::stop_command(&g.members)),
+    }
+}
+
+fn listening(sockets: &[Socket]) -> HashMap<u32, BTreeSet<u16>> {
+    let mut listening: HashMap<u32, BTreeSet<u16>> = HashMap::new();
+    for socket in sockets.iter().filter(|s| s.protocol == Protocol::Tcp) {
+        for pid in &socket.pids {
+            listening
+                .entry(*pid)
+                .or_default()
+                .insert(socket.address.port());
+        }
+    }
+    listening
+}
+
+pub fn report() -> Result<Vec<Server>, String> {
+    let all = snapshot()?;
+    let listening = listening(&platform::sockets()?);
     let mut out: Vec<Server> = group(&all, &listening)
         .into_iter()
         .map(|g| describe(&g, &all, &listening))
@@ -322,14 +351,7 @@ fn describe(
         swap,
         estimated,
         processes: g.members.len(),
-        command: match &service {
-            Some(s) => Some(s.stop_command()),
-            // Without its folder or program, it belongs to someone else and we can't stop it.
-            None => main
-                .exe
-                .is_some()
-                .then(|| platform::stop_command(&g.members)),
-        },
+        command: stop_command(g, main, service.as_ref()),
         service: service.map(|s| s.unit),
     }
 }

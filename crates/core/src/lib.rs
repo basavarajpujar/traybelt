@@ -4,8 +4,10 @@
 //! returned as text for the person to run. Operating-system differences live in `platform`.
 
 pub mod ai;
+mod command;
 pub mod containers;
 pub mod disk;
+pub mod git;
 pub mod gpu;
 pub mod memory;
 pub mod platform;

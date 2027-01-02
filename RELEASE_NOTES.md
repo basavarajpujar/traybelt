@@ -1,10 +1,10 @@
-New: a **Dev servers** page that shows what you've left running.
+New: a **Git projects** page that shows which projects have work that's only on this computer.
 
-- See the servers in your projects, your databases, and your Docker or Podman containers in one list.
-- Each one shows its ports, how long it's been up and how much memory it's using.
-- Copy the command that stops it. Servers run by systemd get a `systemctl` command, because systemd may restart them if they're only killed. Traybelt never stops anything itself.
+- See uncommitted changes, unpushed commits on any branch, and stashes, including in worktrees and submodules.
+- Copy a command that shows the details, or open the folder.
+- Traybelt only reads your projects and never contacts a Git server, so "unpushed" is as of your last fetch or push. Files that Git ignores aren't counted.
 
-Programs that don't open a port, such as background workers, aren't listed.
+Fixed: on the Network ports page, the command to stop a server run by systemd is now a `systemctl` command, because systemd may restart a server that's only killed.
 
 To update, install the new package the same way as before, then quit Traybelt from its tray menu and open it again.
 
@@ -14,6 +14,7 @@ To update, install the new package the same way as before, then quit Traybelt fr
 - See which apps and AI models are using memory.
 - See which app is using each network port, and whether other devices could connect.
 - See which dev servers, databases and containers are running.
+- See which Git projects have work that isn't pushed.
 - Find what you could clear, and copy the command to do it. Traybelt never deletes anything itself.
 
 **Which file do I need?** For Linux on 64-bit Intel and AMD computers.

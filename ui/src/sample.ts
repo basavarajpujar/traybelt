@@ -1,7 +1,7 @@
 // Fictional data for working on the interface in a browser, and for the website's screenshots.
 // Round numbers and example names only: never paste in readings from a real computer.
 // Not part of release builds.
-import type { DiskReport, MemoryReport, Port, PortsReport, Server, ContainersReport } from "./backend";
+import type { DiskReport, MemoryReport, Port, PortsReport, Server, ContainersReport, GitReport, Repo } from "./backend";
 
 const G = 2 ** 30;
 const app = (name: string, ram: number, vram = 0, swap = 0, processes = 1, estimated = false) =>
@@ -76,7 +76,22 @@ const containers: ContainersReport = {
   ],
 };
 
+const repo = (name: string, daysAgo: number, work: Partial<Repo> = {}): Repo => ({
+  name, path: `/home/you/code/${name}`, worktree_of: null, submodule_of: null, branch: "main", changed: 0, unpushed: 0, branches: [],
+  stashes: 0, has_remote: true, committed: Date.now() / 1000 - daysAgo * 24 * HOUR, problem: null, command: `git -C /home/you/code/${name} status`, ...work,
+});
+const git: GitReport = {
+  installed: true,
+  repos: [
+    repo("example-shop", 0, { branch: "checkout-page", changed: 4, unpushed: 2, branches: ["checkout-page"] }),
+    repo("example-blog", 3, { unpushed: 5, branches: ["new-theme", "search"] }),
+    repo("example-api", 12, { stashes: 1 }),
+    repo("example-notes", 90, { unpushed: 20, branches: ["main"], has_remote: false }),
+    repo("example-site", 30), repo("example-tools", 200),
+  ],
+};
+
 export async function sample(command: string): Promise<unknown> {
   if (command === "disk") await new Promise((r) => setTimeout(r, 700));
-  return command === "memory" ? memory : command === "disk" ? disk : command === "ports" ? ports : command === "servers" ? servers : command === "containers" ? containers : undefined;
+  return command === "memory" ? memory : command === "disk" ? disk : command === "ports" ? ports : command === "servers" ? servers : command === "containers" ? containers : command === "git" ? git : undefined;
 }

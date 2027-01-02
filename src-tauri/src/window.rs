@@ -32,6 +32,7 @@ pub fn run(tool: &str) {
             commands::ports,
             commands::servers,
             commands::containers,
+            commands::git,
             commands::copy_text,
             commands::show_in_folder
         ])

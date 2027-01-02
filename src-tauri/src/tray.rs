@@ -11,11 +11,12 @@ use traybelt_core::{disk, human, memory};
 
 const REFRESH: Duration = Duration::from_secs(5);
 /// (id, title) of each utility in the menu; ids match `ui/src/tools`.
-const TOOLS: [(&str, &str); 4] = [
+const TOOLS: [(&str, &str); 5] = [
     ("memory", "Memory"),
     ("disk", "Disk cleanup"),
     ("ports", "Network ports"),
     ("servers", "Dev servers"),
+    ("git", "Git projects"),
 ];
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
