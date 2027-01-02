@@ -95,7 +95,8 @@ fn running(engine: &'static str, program: &PathBuf) -> Result<Vec<(String, Conta
     }
     let inspect = [&["inspect", "--type", "container"][..], &ids].concat();
     let format = "{{.ID}} {{.MemUsage}}";
-    let stats = ["stats", "--no-stream", "--no-trunc", "--format", format];
+    // No "--no-trunc": older Podman doesn't know it here, and `read` accepts short ids.
+    let stats = ["stats", "--no-stream", "--format", format];
     let (details, memory) = rayon::join(|| run(program, &inspect), || run(program, &stats));
     // One that stopped in between makes `inspect` fail; the next reading will be right.
     let details = details?;

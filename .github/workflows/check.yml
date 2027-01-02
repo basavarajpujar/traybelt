@@ -27,4 +27,7 @@ jobs:
         run: |
           docker run -d --name traybelt-test -p 127.0.0.1:18080:80 nginx:alpine
           podman run -d --name traybelt-test -p 127.0.0.1:18081:80 docker.io/library/nginx:alpine
+          podman --version
+          podman stats --no-stream --no-trunc || echo "no --no-trunc here"
+          podman stats --no-stream
           cargo test -p traybelt-core --locked -- --ignored finds_real_containers
