@@ -284,7 +284,7 @@ pub fn read() -> (Vec<Part>, Vec<Fan>) {
     let Ok(sensors) = sysinfo::Components::new_with_refreshed_list() else {
         return (parts, vec![]);
     };
-    for sensor in sensors.list() {
+    for sensor in sensors.iter() {
         let label = sensor.label();
         let kind = if label.contains("CPU") || label.contains("tdie") {
             Kind::Processor
