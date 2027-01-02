@@ -1,7 +1,7 @@
 // Fictional data for working on the interface in a browser, and for the website's screenshots.
 // Round numbers and example names only: never paste in readings from a real computer.
 // Not part of release builds.
-import type { DiskReport, MemoryReport, Port, PortsReport } from "./backend";
+import type { DiskReport, MemoryReport, Port, PortsReport, Server, ContainersReport } from "./backend";
 
 const G = 2 ** 30;
 const app = (name: string, ram: number, vram = 0, swap = 0, processes = 1, estimated = false) =>
@@ -57,7 +57,26 @@ const ports: PortsReport = {
   ],
 };
 
+const HOUR = 3600;
+const MB = 2 ** 20;
+const GB = 2 ** 30;
+const server = (name: string, project: string | null, port: number, hours: number, ram: number, service: string | null = null): Server => ({
+  kind: project ? "dev" : "service", name, project, folder: project ? `/home/you/${project}` : null, ports: [port], seconds: hours * HOUR,
+  ram, swap: 0, estimated: false, processes: 1, service, command: service ? `systemctl --user stop ${service}` : `kill ${10000 + port}`,
+});
+const servers: Server[] = [
+  server("node dev-server", "example-shop", 3000, 72, 3 * GB), server("node dev-server", "example-blog", 3001, 5, 1 * GB),
+  server("python3 manage.py", "example-api", 8000, 2, 256 * MB), server("PostgreSQL", null, 5432, 96, 512 * MB, "example-db.service"),
+];
+const containers: ContainersReport = {
+  engines: ["docker"], problems: [],
+  containers: [
+    { engine: "docker", name: "example-search", image: "search:1", project: "example-shop", ports: [9200], started: new Date(Date.now() - 48 * HOUR * 1000).toISOString(), ram: 1 * GB, command: "docker stop example-search" },
+    { engine: "docker", name: "example-cache", image: "cache:1", project: "example-shop", ports: [6379], started: new Date(Date.now() - 48 * HOUR * 1000).toISOString(), ram: 64 * MB, command: "docker stop example-cache" },
+  ],
+};
+
 export async function sample(command: string): Promise<unknown> {
   if (command === "disk") await new Promise((r) => setTimeout(r, 700));
-  return command === "memory" ? memory : command === "disk" ? disk : command === "ports" ? ports : undefined;
+  return command === "memory" ? memory : command === "disk" ? disk : command === "ports" ? ports : command === "servers" ? servers : command === "containers" ? containers : undefined;
 }

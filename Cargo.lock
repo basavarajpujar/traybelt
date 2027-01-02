@@ -4166,7 +4166,7 @@ dependencies = [
 
 [[package]]
 name = "traybelt"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "semver",
  "serde_json",
@@ -4182,7 +4182,7 @@ dependencies = [
 
 [[package]]
 name = "traybelt-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dirs 6.0.0",
  "libc",

@@ -30,6 +30,8 @@ pub fn run(tool: &str) {
             commands::memory,
             commands::disk,
             commands::ports,
+            commands::servers,
+            commands::containers,
             commands::copy_text,
             commands::show_in_folder
         ])

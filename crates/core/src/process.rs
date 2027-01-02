@@ -102,7 +102,7 @@ pub fn names(pids: &BTreeSet<u32>) -> HashMap<u32, String> {
         .collect()
 }
 
-fn arguments(p: &sysinfo::Process) -> Vec<String> {
+pub(crate) fn arguments(p: &sysinfo::Process) -> Vec<String> {
     p.cmd()
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
@@ -128,16 +128,30 @@ pub fn paths_in_use(processes: &[Process]) -> HashSet<PathBuf> {
     used
 }
 
-fn base(path: &str) -> &str {
+pub(crate) fn base(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 /// Project folder containing `cwd`, if it is inside the home folder.
-fn project(cwd: &Path) -> Option<String> {
+pub(crate) fn project(cwd: &Path) -> Option<String> {
     let home = dirs::home_dir()?;
     if cwd == home || !cwd.starts_with(&home) {
         return None;
     }
+    let root = project_root(cwd, &home).unwrap_or(cwd);
+    Some(root.file_name()?.to_string_lossy().into_owned())
+}
+
+/// Whether a program was built from a project in the home folder, not installed there.
+pub(crate) fn built_in_project(exe: &Path) -> bool {
+    dirs::home_dir().is_some_and(|home| {
+        let hidden = |p: &Path| p.iter().any(|c| c.to_string_lossy().starts_with('.'));
+        exe.strip_prefix(&home).is_ok_and(|inside| !hidden(inside))
+            && project_root(exe, &home).is_some()
+    })
+}
+
+fn project_root<'a>(path: &'a Path, home: &Path) -> Option<&'a Path> {
     let markers = [
         ".git",
         "package.json",
@@ -146,29 +160,44 @@ fn project(cwd: &Path) -> Option<String> {
         "Cargo.toml",
         "go.mod",
     ];
-    let root = cwd
-        .ancestors()
+    path.ancestors()
         .take_while(|p| *p != home)
         .find(|p| markers.iter().any(|m| p.join(m).exists()))
-        .unwrap_or(cwd);
-    Some(root.file_name()?.to_string_lossy().into_owned())
 }
 
-pub fn label(exe: Option<&Path>, args: &[String], comm: &str, cwd: Option<&Path>) -> String {
+fn first_word(args: &[String]) -> &str {
     // Some programs rewrite their title as one long string; keep the part before the options.
     let arg0 = args
         .first()
         .map_or("", |a| a.split(" --").next().unwrap_or(a));
-    let first_word = base(arg0.split(' ').next().unwrap_or(""));
-    let exe_name = exe
+    base(arg0.split(' ').next().unwrap_or(""))
+}
+
+fn program_file(exe: Option<&Path>, args: &[String], comm: &str) -> String {
+    let name = exe
         .and_then(|e| e.file_name())
-        .map(|n| n.to_string_lossy().replace(" (deleted)", ""));
-    let mut name = exe_name
+        .map(|n| n.to_string_lossy().replace(" (deleted)", ""))
         .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| first_word.to_string());
+        .unwrap_or_else(|| first_word(args).to_string());
     if name.is_empty() || VERSION.is_match(&name) {
-        name = comm.to_string();
+        return comm.to_string();
     }
+    name
+}
+
+pub(crate) fn is_interpreter(program: &str) -> bool {
+    INTERPRETER.is_match(program)
+}
+
+/// The program's own name, such as "node" or "mysqld".
+pub(crate) fn program(exe: Option<&Path>, args: &[String], comm: &str) -> String {
+    let name = program_file(exe, args, comm);
+    name.trim_end_matches(".exe").to_string()
+}
+
+pub fn label(exe: Option<&Path>, args: &[String], comm: &str, cwd: Option<&Path>) -> String {
+    let first_word = first_word(args);
+    let name = program_file(exe, args, comm);
     if !INTERPRETER.is_match(&name) {
         return name.trim_end_matches(".exe").to_string();
     }
@@ -185,7 +214,7 @@ pub fn label(exe: Option<&Path>, args: &[String], comm: &str, cwd: Option<&Path>
     }
 }
 
-fn script(args: &[String]) -> &str {
+pub(crate) fn script(args: &[String]) -> &str {
     let takes_value = [
         "--import",
         "--require",

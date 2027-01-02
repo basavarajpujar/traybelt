@@ -21,6 +21,26 @@ pub fn stop_command(pids: &BTreeSet<u32>) -> String {
         .fold(start.to_string(), |text, pid| format!("{text}{each}{pid}"))
 }
 
+/// A systemd service.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Service {
+    pub unit: String,
+    /// Belongs to this person, not to the whole system.
+    pub own: bool,
+}
+
+impl Service {
+    /// Killing a service's processes isn't enough: systemd may start them again.
+    pub fn stop_command(&self) -> String {
+        let unit = quote(&self.unit);
+        if self.own {
+            format!("systemctl --user stop {unit}")
+        } else {
+            format!("sudo systemctl stop {unit}")
+        }
+    }
+}
+
 /// A shell command that deletes `path`, for the person to copy. Never run by Traybelt.
 pub fn delete_command(path: &Path) -> String {
     let text = path.display().to_string();
@@ -184,6 +204,38 @@ mod imp {
         Ok(out)
     }
 
+    fn cgroup(pid: u32) -> Option<String> {
+        let text = fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+        let line = text.lines().find_map(|l| l.strip_prefix("0::"))?;
+        Some(line.to_string())
+    }
+
+    pub fn in_container(pid: u32) -> bool {
+        // Read in full: older systems list several groups.
+        let text = fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap_or_default();
+        ["docker-", "/docker/", "libpod", "containerd", "kubepods"]
+            .iter()
+            .any(|mark| text.contains(mark))
+            // The engine itself runs in "docker.service" or "containerd.service".
+            && !text.contains("/containerd.service")
+    }
+
+    /// The service running exactly these processes. One that also runs anything else,
+    /// such as a terminal, isn't returned: stopping it would stop that too.
+    pub fn service(pid: u32, members: &BTreeSet<u32>) -> Option<Service> {
+        let group = cgroup(pid)?;
+        let unit = group.rsplit('/').next()?;
+        if !unit.ends_with(".service") {
+            return None;
+        }
+        let inside = fs::read_to_string(format!("/sys/fs/cgroup{group}/cgroup.procs")).ok()?;
+        let mut pids = inside.lines().filter_map(|l| l.parse::<u32>().ok());
+        pids.all(|p| members.contains(&p)).then(|| Service {
+            unit: unit.to_string(),
+            own: group.contains("/user@"),
+        })
+    }
+
     #[cfg(all(test, target_endian = "little"))]
     mod tests {
         use super::*;
@@ -209,6 +261,15 @@ mod imp {
 #[cfg(not(target_os = "linux"))]
 mod imp {
     use super::*;
+
+    // Containers run inside a virtual machine here, and there is no systemd.
+    pub fn in_container(_pid: u32) -> bool {
+        false
+    }
+
+    pub fn service(_pid: u32, _members: &BTreeSet<u32>) -> Option<Service> {
+        None
+    }
 
     pub fn sockets() -> Result<Vec<Socket>, String> {
         let found = listeners::get_all().map_err(|e| e.to_string())?;

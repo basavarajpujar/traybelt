@@ -30,6 +30,17 @@ export interface Port {
 }
 export interface PortsReport { ports: Port[]; lists_hidden: boolean }
 
+export interface Server {
+  kind: "dev" | "service"; name: string; project: string | null; folder: string | null; ports: number[];
+  seconds: number; ram: number; swap: number; estimated: boolean; processes: number;
+  service: string | null; command: string | null;
+}
+export interface Container {
+  engine: string; name: string; image: string; project: string | null; ports: number[];
+  started: string; ram: number | null; command: string;
+}
+export interface ContainersReport { engines: string[]; containers: Container[]; problems: { engine: string; reason: string }[] }
+
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   // `npm run dev` in a normal browser shows made-up data, for working on the interface.
   if (import.meta.env.DEV && !native) {
@@ -47,5 +58,7 @@ export function onOpenTool(open: (id: string) => void) {
 export const memory = () => call<MemoryReport>("memory");
 export const disk = () => call<DiskReport>("disk");
 export const ports = () => call<PortsReport>("ports");
+export const servers = () => call<Server[]>("servers");
+export const containers = () => call<ContainersReport>("containers");
 export const copyText = (text: string) => call<void>("copy_text", { text });
 export const showInFolder = (path: string) => call<void>("show_in_folder", { path });

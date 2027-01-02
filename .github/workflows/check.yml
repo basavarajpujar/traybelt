@@ -22,3 +22,9 @@ jobs:
       - run: npm run build
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - if: runner.os == 'Linux'
+        name: Find real containers
+        run: |
+          docker run -d --name traybelt-test -p 127.0.0.1:18080:80 nginx:alpine
+          podman run -d --name traybelt-test -p 127.0.0.1:18081:80 docker.io/library/nginx:alpine
+          cargo test -p traybelt-core --locked -- --ignored finds_real_containers
